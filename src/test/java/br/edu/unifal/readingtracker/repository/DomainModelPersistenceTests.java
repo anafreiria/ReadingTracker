@@ -25,7 +25,7 @@ import br.edu.unifal.readingtracker.model.Theme;
 import jakarta.persistence.PersistenceException;
 
 /** Entities, relationships and repository queries against a real (in-memory) H2 database. */
-@DataJpaTest
+@DataJpaTest(showSql = false)
 class DomainModelPersistenceTests {
 
 	@Autowired
