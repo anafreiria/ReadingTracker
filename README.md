@@ -10,6 +10,8 @@ Aplicação web para gerenciar autores, livros e histórico de leituras. Trabalh
 
 É necessário um navegador atualizado com armazenamento local permitido e **uma** das opções de servidor abaixo. A aplicação não exige Node.js, npm, build, Java ou backend nesta etapa.
 
+> **Entrega 2 (em desenvolvimento na branch `hml`):** o frontend fica em `src/main/resources/static` e também é servido pelo Spring Boot. Com Java 21+, execute `./mvnw spring-boot:run` (Windows: `mvnw.cmd spring-boot:run`) e abra **http://localhost:8080**. Até a etapa E12, os dados ainda são salvos no `localStorage`.
+
 ### 1. Obter o código
 
 Com Git:
@@ -164,7 +166,7 @@ O workflow [Frontend](.github/workflows/frontend.yml) executa **Frontend checks*
 
 | Ferramenta | Finalidade | Partes afetadas |
 |---|---|---|
-| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
+| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `src/main/resources/static/`, antigo `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
 
 Os enunciados e o seed foram obtidos do Moodle. A equipe revisa e deve conseguir explicar o código produzido com assistência de IA. As evidências do processo estão nos [PRDs](docs/specs/), no histórico de commits e nos [pull requests](https://github.com/anafreiria/ReadingTracker/pulls).
 
