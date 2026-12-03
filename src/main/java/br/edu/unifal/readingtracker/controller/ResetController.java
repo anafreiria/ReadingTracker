@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.RestController;
 import br.edu.unifal.readingtracker.service.ResetService;
 
 /**
- * {@code POST /api/reset} restores the initial data (FR-07) and answers 204 with no body; the
- * frontend then reloads the library. The work is done by {@link ResetService}.
+ * {@code POST /api/reset} (FR-07): restores the initial data from seed.json and answers 204 with no
+ * body; the frontend then reloads the library. The interface asks for confirmation first.
  */
 @RestController
 @RequestMapping("/api/reset")
