@@ -17,7 +17,7 @@ import br.edu.unifal.readingtracker.repository.BookRepository;
 
 /**
  * Reading rules (assignment Section 4 and FR-04), checked on the server even if the browser
- * already did (Section 7). Mirrors {@code validateReading} in frontend/js/validation.js:
+ * already did (Section 7). Mirrors {@code validateReading} in static/js/validation.js:
  *
  * <ul>
  * <li>book and status required;</li>

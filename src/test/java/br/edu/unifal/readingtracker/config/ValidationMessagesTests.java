@@ -19,9 +19,7 @@ import org.junit.jupiter.api.Test;
  */
 class ValidationMessagesTests {
 
-	private static final List<Path> STRINGS_LOCATIONS = List.of(
-			Path.of("frontend/js/strings.js"),
-			Path.of("src/main/resources/static/js/strings.js"));
+	private static final Path STRINGS_FILE = Path.of("src/main/resources/static/js/strings.js");
 
 	private static final Pattern ENTRY = Pattern.compile("(\\w+): '((?:[^'\\\\]|\\\\.)*)'");
 
@@ -68,8 +66,7 @@ class ValidationMessagesTests {
 	}
 
 	private static Map<String, String> frontendValidationMessages() throws IOException {
-		Path file = STRINGS_LOCATIONS.stream().filter(Files::exists).findFirst()
-				.orElseThrow(() -> new IllegalStateException("strings.js not found in " + STRINGS_LOCATIONS));
+		Path file = STRINGS_FILE;
 		String source = Files.readString(file);
 		int start = source.indexOf("validation: {");
 		int end = source.indexOf("},", start);
