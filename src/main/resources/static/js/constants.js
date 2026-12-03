@@ -6,4 +6,3 @@ export const VALUES = Object.freeze({
   statuses: Object.freeze(['Want to read', 'Reading', 'Paused', 'Read', 'Abandoned']),
   priorities: Object.freeze(['Low', 'Medium', 'High']),
 });
-export const STORAGE_KEY = 'reading-tracker:data:v1';
