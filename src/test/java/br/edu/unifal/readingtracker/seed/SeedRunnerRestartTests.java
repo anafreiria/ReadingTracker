@@ -3,10 +3,12 @@ package br.edu.unifal.readingtracker.seed;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.context.WebServerInitializedEvent;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import br.edu.unifal.readingtracker.ReadingTrackerApplication;
@@ -42,12 +44,31 @@ class SeedRunnerRestartTests {
 		}
 	}
 
+	/**
+	 * The web server only starts after the seed is saved. Otherwise the first requests could see an
+	 * empty library, and a reset sent during startup would collide with the seed being loaded.
+	 */
+	@Test
+	void seedIsSavedBeforeTheServerAcceptsRequests() {
+		AtomicLong countriesWhenServerStarted = new AtomicLong(-1);
+		SpringApplicationBuilder builder = new SpringApplicationBuilder(ReadingTrackerApplication.class)
+				.listeners((WebServerInitializedEvent event) -> countriesWhenServerStarted
+						.set(event.getApplicationContext().getBean(CountryRepository.class).count()));
+		try (ConfigurableApplicationContext context = builder.run(arguments())) {
+			assertThat(countriesWhenServerStarted.get()).isEqualTo(27);
+		}
+	}
+
 	private ConfigurableApplicationContext start() {
-		return new SpringApplicationBuilder(ReadingTrackerApplication.class).run(
+		return new SpringApplicationBuilder(ReadingTrackerApplication.class).run(arguments());
+	}
+
+	private String[] arguments() {
+		return new String[] {
 				"--server.port=0",
 				"--readingtracker.seed.enabled=true",
 				"--spring.jpa.hibernate.ddl-auto=update",
-				"--spring.datasource.url=jdbc:h2:file:" + dataDir.resolve("readingtracker").toAbsolutePath());
+				"--spring.datasource.url=jdbc:h2:file:" + dataDir.resolve("readingtracker").toAbsolutePath() };
 	}
 
 	private static void assertCounts(ConfigurableApplicationContext context, long countries, long themes,
