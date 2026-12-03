@@ -10,6 +10,8 @@ Aplicação web para gerenciar autores, livros e histórico de leituras. Trabalh
 
 É necessário um navegador atualizado com armazenamento local permitido e **uma** das opções de servidor abaixo. A aplicação não exige Node.js, npm, build, Java ou backend nesta etapa.
 
+> **Entrega 2 (em desenvolvimento na branch `hml`):** o frontend fica em `src/main/resources/static` e também é servido pelo Spring Boot. Com Java 21+, execute `./mvnw spring-boot:run` (Windows: `mvnw.cmd spring-boot:run`) e abra **http://localhost:8080**. Até a etapa E12, os dados ainda são salvos no `localStorage`.
+
 ### 1. Obter o código
 
 Com Git:
@@ -27,7 +29,7 @@ Sem Git: no GitHub, selecione **main → Code → Download ZIP**, extraia o arqu
 
 1. Instale a extensão **Live Server**, de Ritwick Dey.
 2. Abra a pasta do projeto no VS Code.
-3. Clique com o botão direito em `frontend/index.html` e selecione **Open with Live Server**.
+3. Clique com o botão direito em `src/main/resources/static/index.html` e selecione **Open with Live Server**.
 4. Use a página HTTP aberta pela extensão e mantenha o VS Code/Live Server em execução.
 
 **Opção B — Python 3**
@@ -35,13 +37,13 @@ Sem Git: no GitHub, selecione **main → Code → Download ZIP**, extraia o arqu
 Na raiz do projeto:
 
 ```bash
-python3 -m http.server 8087 --directory frontend
+python3 -m http.server 8087 --directory src/main/resources/static
 ```
 
 No Windows, com Python 3 instalado, você também pode usar:
 
 ```powershell
-py -3 -m http.server 8087 --directory frontend
+py -3 -m http.server 8087 --directory src/main/resources/static
 ```
 
 Abra **http://localhost:8087**. Mantenha o terminal aberto; `Ctrl+C` encerra o servidor. Se a porta estiver ocupada, troque `8087` por outra porta livre no comando e na URL.
@@ -112,7 +114,7 @@ Os exercícios FR-08 a FR-18 são opcionais e não pontuados; nenhum é declarad
 ## Organização e tecnologias
 
 ```text
-frontend/
+src/main/resources/static/
 ├── index.html          # Entrada e navegação
 ├── css/styles.css      # Estilos e responsividade
 ├── data/seed.json      # Dados oficiais
@@ -129,7 +131,7 @@ frontend/
 
 JavaScript usa módulos ES, Fetch API e JSON. As páginas acessam os dados pelas funções assíncronas de `store.js`; a validação e a apresentação ficam em módulos separados. Não há frameworks ou dependências de build no frontend. O [guia do frontend](docs/GUIA_FRONTEND.md) e os [contratos de dados](docs/CONTRATOS_DADOS.md) detalham a implementação.
 
-Os materiais oficiais estão em `materiais/`. A cópia em `frontend/data/seed.json` é idêntica ao seed fornecido. O JSON contém 135 temas, embora o guia cite 132; o arquivo oficial foi preservado.
+Os materiais oficiais estão em `materiais/`. A cópia em `src/main/resources/static/data/seed.json` é idêntica ao seed fornecido. O JSON contém 135 temas, embora o guia cite 132; o arquivo oficial foi preservado.
 
 Para edição, use uma única aba. Com Web Locks, uma segunda aba recebe conflito sem gravar; feche a aba editora e recarregue a outra para continuar. Sem Web Locks, a fila protege somente operações da mesma aba.
 
@@ -164,7 +166,7 @@ O workflow [Frontend](.github/workflows/frontend.yml) executa **Frontend checks*
 
 | Ferramenta | Finalidade | Partes afetadas |
 |---|---|---|
-| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
+| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `src/main/resources/static/`, antigo `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
 
 Os enunciados e o seed foram obtidos do Moodle. A equipe revisa e deve conseguir explicar o código produzido com assistência de IA. As evidências do processo estão nos [PRDs](docs/specs/), no histórico de commits e nos [pull requests](https://github.com/anafreiria/ReadingTracker/pulls).
 

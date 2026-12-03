@@ -17,9 +17,7 @@ import org.junit.jupiter.api.Test;
  */
 class ControlledValuesTests {
 
-	private static final List<Path> CONSTANTS_LOCATIONS = List.of(
-			Path.of("frontend/js/constants.js"),
-			Path.of("src/main/resources/static/js/constants.js"));
+	private static final Path CONSTANTS_FILE = Path.of("src/main/resources/static/js/constants.js");
 
 	@Test
 	void labelsMatchTheAssignmentAndTheFrontend() throws IOException {
@@ -62,8 +60,7 @@ class ControlledValuesTests {
 	}
 
 	private static List<String> frontendValues(String key) throws IOException {
-		Path file = CONSTANTS_LOCATIONS.stream().filter(Files::exists).findFirst()
-				.orElseThrow(() -> new IllegalStateException("constants.js not found in " + CONSTANTS_LOCATIONS));
+		Path file = CONSTANTS_FILE;
 		Matcher list = Pattern.compile(key + ": Object\\.freeze\\(\\[([^\\]]*)\\]\\)").matcher(Files.readString(file));
 		assertThat(list.find()).as("VALUES.%s in %s", key, file).isTrue();
 		return Pattern.compile("'([^']*)'").matcher(list.group(1)).results().map(match -> match.group(1)).toList();

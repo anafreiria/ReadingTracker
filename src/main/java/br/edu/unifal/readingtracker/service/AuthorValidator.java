@@ -18,7 +18,7 @@ import br.edu.unifal.readingtracker.repository.CountryRepository;
 
 /**
  * Author rules (assignment Section 4), checked on the server even if the browser already did
- * (Section 7). Mirrors {@code validateAuthor} in frontend/js/validation.js:
+ * (Section 7). Mirrors {@code validateAuthor} in static/js/validation.js:
  *
  * <ul>
  * <li>name required (trimmed) and unique ignoring upper/lower case;</li>

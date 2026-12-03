@@ -28,7 +28,7 @@ import br.edu.unifal.readingtracker.repository.ThemeRepository;
 
 /**
  * Book rules (assignment Section 4), checked on the server even if the browser already did
- * (Section 7). Mirrors {@code validateBook} in frontend/js/validation.js:
+ * (Section 7). Mirrors {@code validateBook} in static/js/validation.js:
  *
  * <ul>
  * <li>title required; everything else optional (a book may be saved with only its title);</li>

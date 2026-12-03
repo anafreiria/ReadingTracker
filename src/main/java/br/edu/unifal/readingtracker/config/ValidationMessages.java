@@ -6,13 +6,13 @@ import java.util.List;
  * Error messages returned by the API, kept in one place (assignment Section 1).
  *
  * <p>The domain messages are copied word for word from {@code TEXT.validation} in
- * {@code frontend/js/strings.js}. The frontend relies on this: for example, the author form
+ * {@code src/main/resources/static/js/strings.js}. The frontend relies on this: for example, the author form
  * only shows a 409 under the Name field when the message is exactly {@link #DUPLICATE_AUTHOR}.
  * Change both files together.
  */
 public final class ValidationMessages {
 
-	// Same text as TEXT.validation in frontend/js/strings.js
+	// Same text as TEXT.validation in static/js/strings.js
 	public static final String FAILED = "Validation failed";
 	public static final String REQUIRED = "This field is required.";
 	public static final String TEXT = "Enter text for this field.";

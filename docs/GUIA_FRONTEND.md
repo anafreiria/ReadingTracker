@@ -3,7 +3,7 @@
 ## Começar
 
 1. Atualizar a main com as alterações integradas e criar uma branch própria para cada nova tarefa. Nunca trabalhar ou publicar diretamente em main.
-2. Ler também os [contratos implementados de dados e validação](CONTRATOS_DADOS.md). Abrir `frontend/index.html` pelo Live Server. Alternativa: `python3 -m http.server 8087 --directory frontend`, acessando http://localhost:8087.
+2. Ler também os [contratos implementados de dados e validação](CONTRATOS_DADOS.md). Executar `./mvnw spring-boot:run` e abrir http://localhost:8080 (o Spring Boot serve `src/main/resources/static`). Alternativa sem Java: `python3 -m http.server 8087 --directory src/main/resources/static`, acessando http://localhost:8087.
 3. Ler o [PRD](specs/E1-planejamento-base-prd.md) e a seção 4 do enunciado em `materiais/`.
 4. Authors, Books e Reading History oferecem cadastro, consulta, edição e exclusão. Books inclui temas, detalhes e primeira leitura opcional; o histórico da obra permite registrar releituras e manter suas leituras individuais.
 
@@ -17,19 +17,19 @@ git switch -c feat/nome-da-tarefa
 
 | Arquivo | Responsabilidade |
 |---|---|
-| frontend/js/pages/authors.js | Listagem de autores e callbacks de edição/exclusão |
-| frontend/js/pages/books.js | Livros, detalhes e histórico da obra |
-| frontend/js/pages/readings.js | Histórico global, ordenação e apresentação das leituras |
-| frontend/js/forms/reading-form.js | Cadastro, edição, confirmação de limpeza e exclusão individual de leituras |
-| frontend/js/forms/book-form.js | Cadastro/edição de livro, temas, primeira leitura e exclusão em cascata |
-| frontend/js/forms/form-action.js | Ciclo compartilhado de envio, bloqueio e apresentação de erros |
-| frontend/js/forms/author-form.js | Formulário funcional de autores e confirmação de exclusão |
-| frontend/js/ui.js | Elementos seguros, tabelas, diálogo e erros de campo |
-| frontend/js/store.js | Leitura, CRUD, transações locais e reset; futuras chamadas à API |
-| frontend/js/validation.js | Estrutura, erros e validações de domínio já implementadas |
-| frontend/js/strings.js | Textos compartilhados em inglês |
-| frontend/js/constants.js | Valores controlados e chave de armazenamento |
-| frontend/css/styles.css | Tokens e estilos; coordenar alterações compartilhadas |
+| src/main/resources/static/js/pages/authors.js | Listagem de autores e callbacks de edição/exclusão |
+| src/main/resources/static/js/pages/books.js | Livros, detalhes e histórico da obra |
+| src/main/resources/static/js/pages/readings.js | Histórico global, ordenação e apresentação das leituras |
+| src/main/resources/static/js/forms/reading-form.js | Cadastro, edição, confirmação de limpeza e exclusão individual de leituras |
+| src/main/resources/static/js/forms/book-form.js | Cadastro/edição de livro, temas, primeira leitura e exclusão em cascata |
+| src/main/resources/static/js/forms/form-action.js | Ciclo compartilhado de envio, bloqueio e apresentação de erros |
+| src/main/resources/static/js/forms/author-form.js | Formulário funcional de autores e confirmação de exclusão |
+| src/main/resources/static/js/ui.js | Elementos seguros, tabelas, diálogo e erros de campo |
+| src/main/resources/static/js/store.js | Leitura, CRUD, transações locais e reset; futuras chamadas à API |
+| src/main/resources/static/js/validation.js | Estrutura, erros e validações de domínio já implementadas |
+| src/main/resources/static/js/strings.js | Textos compartilhados em inglês |
+| src/main/resources/static/js/constants.js | Valores controlados e chave de armazenamento |
+| src/main/resources/static/css/styles.css | Tokens e estilos; coordenar alterações compartilhadas |
 
 Uma tela chama funções async do store com await. Não acessar localStorage ou fetch de dados em páginas. Não salvar dados inválidos. Não inserir dados de registros com innerHTML. Usar addEventListener; sem onclick/style inline. Os métodos de escrita já estão implementados e testados; o contrato atual está em CONTRATOS_DADOS.md. O PRD inicial registra a fase anterior, na qual só havia leitura. Autores, livros e leituras já têm formulário funcional; o CRUD próprio de leituras também está conectado. FR-04 foi auditado nas 25 combinações entre status. A auditoria de FR-06 e a verificação em viewport móvel emulada estão registradas no PRD de validação; testes em aparelho físico não foram realizados.
 

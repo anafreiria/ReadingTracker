@@ -1,6 +1,6 @@
 # Contratos da camada de dados — Entrega 1
 
-Implementados em `frontend/js/store.js` e verificados com o seed oficial. Todos os exports do store são async: usar await. As páginas não acessam localStorage ou fetch de dados.
+Implementados em `src/main/resources/static/js/store.js` e verificados com o seed oficial. Todos os exports do store são async: usar await. As páginas não acessam localStorage ou fetch de dados.
 
 ## Leitura
 
