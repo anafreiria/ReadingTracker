@@ -25,7 +25,7 @@ git switch -c feat/nome-da-tarefa
 | src/main/resources/static/js/forms/form-action.js | Ciclo compartilhado de envio, bloqueio e apresentação de erros |
 | src/main/resources/static/js/forms/author-form.js | Formulário funcional de autores e confirmação de exclusão |
 | src/main/resources/static/js/ui.js | Elementos seguros, tabelas, diálogo e erros de campo |
-| src/main/resources/static/js/store.js | Leitura, CRUD, transações locais e reset; futuras chamadas à API |
+| src/main/resources/static/js/store.js | Único acesso a dados: chamadas `fetch` à API REST (`/api/...`), erros no formato `StoreError` e reset |
 | src/main/resources/static/js/validation.js | Estrutura, erros e validações de domínio já implementadas |
 | src/main/resources/static/js/strings.js | Textos compartilhados em inglês |
 | src/main/resources/static/js/constants.js | Valores controlados e chave de armazenamento |
