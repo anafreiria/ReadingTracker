@@ -1,4 +1,3 @@
-import { STORAGE_KEY } from './constants.js';
 import { getLibrary, getAuthor, getCountries, getBook, getReading, resetData } from './store.js';
 import { TEXT } from './strings.js';
 import { el, feedback, openDialog, confirmAction } from './ui.js';
@@ -18,7 +17,6 @@ const loadingStatus = document.getElementById('loading-status');
 resetButton.textContent = TEXT.reset.action;
 let library;
 let busy = false;
-let refreshAfterDialog = false;
 let dialogBusy = false;
 let dialogOpener;
 const dialog = document.getElementById('form-dialog');
@@ -85,7 +83,6 @@ function setDialogBusy(value) {
 }
 async function recordSaved(message) {
   setBusy(true);
-  refreshAfterDialog = false;
   dialog.close('saved');
   try {
     library = await getLibrary();
@@ -208,19 +205,7 @@ resetButton.addEventListener('click', async () => {
   }
   finally { setBusy(false); }
 });
-window.addEventListener('storage', event => {
-  if (event.key !== STORAGE_KEY && event.key !== null) return;
-  if (document.getElementById('form-dialog').open) {
-    refreshAfterDialog = true;
-    return;
-  }
-  load();
-});
 document.getElementById('form-dialog').addEventListener('close', () => {
-  if (refreshAfterDialog) {
-    refreshAfterDialog = false;
-    load();
-  }
   if (dialog.returnValue !== 'saved' && dialogOpener?.isConnected && !dialogOpener.disabled) dialogOpener.focus();
   dialogOpener = undefined;
 });

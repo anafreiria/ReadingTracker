@@ -1,213 +1,148 @@
-import { STORAGE_KEY } from './constants.js';
 import { TEXT } from './strings.js';
-import {
-  StoreError, assertRecord, validateLibrary, validateAuthor, validateBook,
-  validateReading, validateTheme, prepareReadingTransition,
-} from './validation.js';
+import { StoreError, assertLibrary, assertRecord, prepareReadingTransition } from './validation.js';
 
-// Each operation rereads storage; the queue protects concurrent callers in this tab.
-let queue = Promise.resolve();
-function exclusive(operation) {
-  const result = queue.then(operation);
-  queue = result.catch(() => {});
-  return result;
-}
+// Every read and write goes to the REST API served by Spring Boot (Delivery 2).
+// No application data is kept in the browser: the server validates and stores everything.
+const API = '/api';
 
-// Coordination pattern: https://github.com/w3c/web-locks/blob/main/EXPLAINER.md
-// localStorage does not provide cross-tab transactions. Keep one editing tab
-// for this module's lifetime instead of allowing stale tabs to overwrite changes.
-// Browsers release this native lock when the page is closed or reloaded.
-let writerReady;
-async function ensureWriter() {
-  if (!globalThis.navigator?.locks?.request) return; // Same-tab queue fallback.
-  if (!writerReady) {
-    writerReady = new Promise((resolve, reject) => {
-      navigator.locks.request(`${STORAGE_KEY}:writer`, {ifAvailable: true}, lock => {
-        if (!lock) { resolve(false); return; }
-        resolve(true);
-        return new Promise(() => {});
-      }).catch(reject);
-    });
-  }
-  let acquired;
-  try { acquired = await writerReady; }
-  catch { writerReady = undefined; throw new StoreError(500, TEXT.storageError); }
-  if (!acquired) {
-    writerReady = undefined;
-    throw new StoreError(409, TEXT.validation.otherEditor);
-  }
-}
-
-function persist(data) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
-  catch { throw new StoreError(500, TEXT.storageError); }
-}
-
-async function fetchSeed() {
-  let data;
+// Sends JSON and turns any non-2xx answer into the API error format {status, message, errors}.
+async function request(method, path, body) {
+  const headers = {Accept: 'application/json'};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let response;
   try {
-    const response = await fetch(new URL('../data/seed.json', import.meta.url));
-    if (!response.ok) throw new Error('Seed request failed');
-    data = await response.json();
-  } catch { throw new StoreError(500, TEXT.seedError); }
-  return validateLibrary(data);
-}
-
-async function loadLibrary() {
-  let saved;
-  try { saved = localStorage.getItem(STORAGE_KEY); }
-  catch { throw new StoreError(500, TEXT.storageError); }
-  if (saved !== null) {
-    let data;
-    try { data = JSON.parse(saved); }
-    catch { throw new StoreError(400, TEXT.storageError); }
-    return validateLibrary(data);
+    response = await fetch(`${API}${path}`, {method, headers, body: body === undefined ? undefined : JSON.stringify(body)});
+  } catch {
+    throw new StoreError(500, TEXT.serverError);
   }
-  await ensureWriter();
-  const data = await fetchSeed();
-  persist(data);
+  if (response.status === 204) return null;
+  let data = null;
+  try { data = await response.json(); } catch { /* Body is empty or not JSON. */ }
+  if (!response.ok) {
+    if (data && typeof data.message === 'string') {
+      throw new StoreError(Number.isInteger(data.status) ? data.status : response.status, data.message,
+        Array.isArray(data.errors) ? data.errors : []);
+    }
+    throw new StoreError(response.status, TEXT.serverError);
+  }
+  if (data === null) throw new StoreError(500, TEXT.serverError);
   return data;
 }
 
-function validId(id) {
+function validId(id, field = 'id') {
   if (!Number.isSafeInteger(id) || id < 1) {
-    throw new StoreError(400, TEXT.validation.failed, [{field: 'id', message: TEXT.validation.id}]);
+    throw new StoreError(400, TEXT.validation.failed, [{field, message: TEXT.validation.id}]);
   }
 }
 
-function existing(records, id) {
-  validId(id);
-  const record = records.find(item => item.id === id);
-  if (!record) throw new StoreError(404, TEXT.validation.notFound);
-  return record;
+function createOnly() {
+  return new StoreError(400, TEXT.validation.failed, [{field: 'id', message: TEXT.validation.createOnly}]);
 }
 
-function nextId(records) {
-  const id = records.reduce((max, record) => Math.max(max, record.id), 0) + 1;
-  if (!Number.isSafeInteger(id)) throw new StoreError(409, TEXT.validation.idLimit);
-  return id;
-}
-
-function inputCopy(input) {
+function copy(input) {
   assertRecord(input);
   try { return structuredClone(input); }
   catch { throw new StoreError(400, TEXT.validation.failed, [{field: 'record', message: TEXT.validation.record}]); }
 }
 
-// The candidate and returned record are detached from storage. A failure before
-// setItem changes nothing; a quota failure leaves the previous value intact.
-function mutate(operation) {
-  return exclusive(async () => {
-    await ensureWriter();
-    const data = await loadLibrary();
-    const result = operation(data);
-    persist(data);
-    return structuredClone(result);
-  });
+// PUT replaces the whole record. Callers may send only the changed fields, so the current
+// record is read first and the change is applied on top of it.
+async function update(collection, value) {
+  validId(value.id);
+  const previous = await request('GET', `/${collection}/${value.id}`);
+  return request('PUT', `/${collection}/${value.id}`, {...previous, ...value});
 }
 
-function save(data, collection, input, validate) {
-  const previous = input.id === undefined ? null : existing(data[collection], input.id);
-  const record = validate(previous ? {...previous, ...input} : input, data);
-  if (previous) data[collection][data[collection].indexOf(previous)] = record;
-  else { record.id = nextId(data[collection]); data[collection].push(record); }
-  return record;
+// Reads
+export async function getLibrary() {
+  const [countries, authors, themes, books, readings] = await Promise.all(
+    ['countries', 'authors', 'themes', 'books', 'readings'].map(collection => request('GET', `/${collection}`)));
+  return assertLibrary({countries, authors, themes, books, readings});
 }
+export async function getAuthors() { return request('GET', '/authors'); }
+export async function getBooks() { return request('GET', '/books'); }
+export async function getReadings() { return request('GET', '/readings'); }
+export async function getThemes() { return request('GET', '/themes'); }
+export async function getCountries() { return request('GET', '/countries'); }
+export async function getAuthor(id) { validId(id); return request('GET', `/authors/${id}`); }
+export async function getBook(id) { validId(id); return request('GET', `/books/${id}`); }
+export async function getReading(id) { validId(id); return request('GET', `/readings/${id}`); }
+export async function getBookReadings(bookId) { validId(bookId); return request('GET', `/books/${bookId}/readings`); }
 
-// Public reads always return independent records in the official seed shape.
-export async function getLibrary() { return exclusive(async () => structuredClone(await loadLibrary())); }
-export async function getAuthors() { return (await getLibrary()).authors; }
-export async function getBooks() { return (await getLibrary()).books; }
-export async function getReadings() { return (await getLibrary()).readings; }
-export async function getThemes() { return (await getLibrary()).themes; }
-export async function getCountries() { return (await getLibrary()).countries; }
-export async function getAuthor(id) { return existing(await getAuthors(), id); }
-export async function getBook(id) { return existing(await getBooks(), id); }
-export async function getReading(id) { return existing(await getReadings(), id); }
-export async function getBookReadings(bookId) {
-  const data = await getLibrary();
-  existing(data.books, bookId);
-  return data.readings.filter(reading => reading.bookId === bookId);
-}
-
+// Writes
 export async function saveAuthor(input) {
-  const value = inputCopy(input);
-  return mutate(data => save(data, 'authors', value, validateAuthor));
+  const value = copy(input);
+  return value.id === undefined ? request('POST', '/authors', value) : update('authors', value);
 }
+
 export async function saveBook(input) {
-  const value = inputCopy(input);
-  return mutate(data => save(data, 'books', value, validateBook));
+  const value = copy(input);
+  return value.id === undefined ? request('POST', '/books', value) : update('books', value);
 }
+
 export async function saveTheme(input) {
-  const value = inputCopy(input);
-  if (value.id !== undefined) throw new StoreError(400, TEXT.validation.failed, [{field: 'id', message: TEXT.validation.createOnly}]);
-  return mutate(data => save(data, 'themes', value, validateTheme));
+  const value = copy(input);
+  if (value.id !== undefined) throw createOnly();
+  return request('POST', '/themes', value);
 }
 
+// The reading form asks before clearing year read or grade (FR-04) and passes confirmFieldClear.
+// The store checks it again against the saved record, so no caller clears data by accident.
 export async function saveReading(input, {confirmFieldClear = false} = {}) {
-  const value = inputCopy(input);
-  return mutate(data => {
-    const previous = value.id === undefined ? null : existing(data.readings, value.id);
-    let candidate = previous ? {...previous, ...value} : value;
-    if (previous && candidate.status !== previous.status) {
-      const transition = prepareReadingTransition(candidate, candidate.status);
-      const oldTransition = prepareReadingTransition(previous, candidate.status);
-      if ((transition.clearedFields.length || oldTransition.clearedFields.length) && confirmFieldClear !== true) {
-        throw new StoreError(409, TEXT.validation.confirmClear);
-      }
-      candidate = transition.reading;
+  const value = copy(input);
+  if (value.id === undefined) {
+    if (value.bookId === undefined || value.bookId === null) {
+      throw new StoreError(400, TEXT.validation.failed, [{field: 'bookId', message: TEXT.validation.required}]);
     }
-    return save(data, 'readings', candidate, validateReading);
-  });
-}
-
-export async function saveBookWithReading(bookInput, readingInput = null) {
-  const bookValue = inputCopy(bookInput);
-  const readingValue = readingInput === null ? null : inputCopy(readingInput);
-  if (bookValue.id !== undefined || readingValue?.id !== undefined) {
-    throw new StoreError(400, TEXT.validation.failed, [{field: 'id', message: TEXT.validation.createOnly}]);
+    validId(value.bookId, 'bookId');
+    return request('POST', `/books/${value.bookId}/readings`, value);
   }
-  return mutate(data => {
-    const book = save(data, 'books', bookValue, validateBook);
-    const reading = readingValue === null ? null
-      : save(data, 'readings', {...readingValue, bookId: book.id}, validateReading);
-    return {book, reading};
-  });
+  validId(value.id);
+  const previous = await request('GET', `/readings/${value.id}`);
+  let candidate = {...previous, ...value};
+  if (candidate.status !== previous.status) {
+    const transition = prepareReadingTransition(candidate, candidate.status);
+    const oldTransition = prepareReadingTransition(previous, candidate.status);
+    if ((transition.clearedFields.length || oldTransition.clearedFields.length) && confirmFieldClear !== true) {
+      throw new StoreError(409, TEXT.validation.confirmClear);
+    }
+    candidate = transition.reading;
+  }
+  return request('PUT', `/readings/${value.id}`, candidate);
 }
 
+// One Save creates the book and, optionally, its first reading in a single transaction (FR-03).
+export async function saveBookWithReading(bookInput, readingInput = null) {
+  const bookValue = copy(bookInput);
+  const readingValue = readingInput === null ? null : copy(readingInput);
+  if (bookValue.id !== undefined || readingValue?.id !== undefined) throw createOnly();
+  const book = await request('POST', '/books', {...bookValue, firstReading: readingValue});
+  if (readingValue === null) return {book, reading: null};
+  const readings = await request('GET', `/books/${book.id}/readings`);
+  return {book, reading: readings[0] ?? null};
+}
+
+// The server answers 409 with the linked titles when the author has books (FR-01).
 export async function deleteAuthor(id) {
-  return mutate(data => {
-    const author = existing(data.authors, id);
-    const linked = data.books.filter(book => book.authorIds.includes(id));
-    if (linked.length) throw new StoreError(409, TEXT.validation.linkedAuthor(linked.map(book => book.title)));
-    data.authors.splice(data.authors.indexOf(author), 1);
-  });
+  validId(id);
+  await request('DELETE', `/authors/${id}`);
 }
 
 // UI must confirm and display the current number of readings before calling.
 export async function deleteBook(id) {
-  return mutate(data => {
-    existing(data.books, id);
-    const deletedReadings = data.readings.filter(reading => reading.bookId === id).length;
-    data.books = data.books.filter(book => book.id !== id);
-    data.readings = data.readings.filter(reading => reading.bookId !== id);
-    return {deletedReadings};
-  });
+  validId(id);
+  const readings = await request('GET', `/books/${id}/readings`);
+  await request('DELETE', `/books/${id}`);
+  return {deletedReadings: readings.length};
 }
 
 export async function deleteReading(id) {
-  return mutate(data => {
-    existing(data.readings, id);
-    data.readings = data.readings.filter(reading => reading.id !== id);
-  });
+  validId(id);
+  await request('DELETE', `/readings/${id}`);
 }
 
-// Confirmation belongs to the UI. Never clear storage before a successful fetch.
+// Confirmation belongs to the UI. The server restores seed.json; IDs change after a reset.
 export async function resetData() {
-  return exclusive(async () => {
-    await ensureWriter();
-    const seed = await fetchSeed();
-    persist(seed);
-    return structuredClone(seed);
-  });
+  await request('POST', '/reset');
+  return getLibrary();
 }
