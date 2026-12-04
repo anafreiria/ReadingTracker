@@ -1,4 +1,4 @@
-// Startup check against the HTTP server/isolated Chrome provided by check-frontend.mjs.
+// Startup check against the Spring Boot application/isolated Chrome provided by check-frontend.mjs.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -56,10 +56,13 @@ try {
   const html = await fetch(base, {signal: AbortSignal.timeout(5000)});
   assert.equal(html.status, 200, 'frontend index returns HTTP 200');
   assert.match(html.headers.get('content-type'), /text\/html/);
-  const seed = await fetch(`${base}/data/seed.json`, {signal: AbortSignal.timeout(5000)});
-  assert.equal(seed.status, 200, 'official seed returns HTTP 200');
-  assert.equal((await seed.json()).books.length, 143);
-  console.log('PASS HTTP index and seed'); checks++;
+  const reset = await fetch(`${base}/api/reset`, {method: 'POST', signal: AbortSignal.timeout(30000)});
+  assert.equal(reset.status, 204, 'reset returns HTTP 204');
+  const books = await fetch(`${base}/api/books`, {signal: AbortSignal.timeout(5000)});
+  assert.equal(books.status, 200, 'API returns HTTP 200');
+  assert.match(books.headers.get('content-type'), /application\/json/);
+  assert.equal((await books.json()).length, 143);
+  console.log('PASS HTTP index and API with the official seed'); checks++;
   await call('Runtime.enable');await call('Network.enable');await call('Network.setCacheDisabled', {cacheDisabled: true});await call('Page.enable');
   await call('Page.navigate', {url: `${base}/#readings`});
   await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !!document.querySelector('tbody')`);

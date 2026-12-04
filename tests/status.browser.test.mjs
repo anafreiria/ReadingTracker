@@ -1,6 +1,7 @@
 // FR-04 status workflow audit, with all 25 source/destination pairs. Use a dedicated Chrome profile as in GUIA_FRONTEND.
 // Start the HTTP server and a dedicated Chrome profile as documented in GUIA_FRONTEND.
-// This test replaces ONLY this application's storage key in its dedicated test tab.
+// Runs against the Spring Boot application started by check-frontend.mjs (temporary database).
+// It starts from POST /api/reset and reads saved data back through the REST API.
 import assert from 'node:assert/strict';
 import { captureBrowserFailure } from './browser-diagnostics.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,7 +26,11 @@ const call = (method, params = {}) => new Promise((resolve, reject) => {
   ws.send(JSON.stringify({id, method, params}));
 });
 const evaluate = async expression => {
-  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  // Expressions that read window.__api first receive a fresh copy of the library from the REST API.
+  // replMode allows that top-level await; it is not used otherwise because it does not wait for returned promises.
+  const replMode = expression.includes('window.__api');
+  if (replMode) expression = `window.__api=await (await import('/js/store.js')).getLibrary();\n${expression}`;
+  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, replMode});
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
 };
@@ -43,8 +48,8 @@ const check = async (expression, label) => {
   console.log(`PASS ${label}`);
 };
 const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-const storage = `localStorage.getItem('reading-tracker:data:v1')`;
-const data = `JSON.parse(${storage})`;
+const storage = `JSON.stringify(window.__api)`;
+const data = `window.__api`;
 const submit = async () => {
   await evaluate(`document.querySelector('#form-dialog form').requestSubmit()`);
   await wait(`!document.querySelector('#form-dialog').open || document.querySelector('#form-dialog form').getAttribute('aria-busy') !== 'true'`);
@@ -86,7 +91,7 @@ try {
   await call('Network.enable');await call('Network.setCacheDisabled',{cacheDisabled:true});
   await call('Runtime.enable');await call('Page.enable');await call('Page.navigate',{url:`${base}/#readings`});
   await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !!document.querySelector('tbody')`);
-  await evaluate(`localStorage.removeItem('reading-tracker:data:v1')`);await reload();
+  await evaluate(`fetch('/api/reset',{method:'POST'}).then(response=>response.status)`);await reload();
   const book=await evaluate(`(async()=>{const api=await import('./js/store.js');return api.saveBook({title:'Status Audit Book',publicationYear:2000})})()`);
   const fixture=async (status, overrides={})=>evaluate(`(async()=>{const api=await import('./js/store.js');return api.saveReading(${JSON.stringify({bookId:book.id,status,
     yearRead:resultStatuses.includes(status)?2024:null,grade:status==='Read'?0:status==='Abandoned'?8.5:null,
@@ -172,9 +177,9 @@ try {
   await check(`!document.querySelector('[name=confirmFieldClear]').checked`, 'FR04-C5 changing target status invalidates consent');await edit({status:'Read',yearRead:'2024',grade:'0'});
   await check(`document.querySelector('[aria-label="Confirm data removal"]').hidden && !document.querySelector('[name=confirmFieldClear]').checked`, 'FR04-C5 returning to original status hides obsolete consent without clearing fields');await submit();await reload();
   await check(`Object.entries(${JSON.stringify(original)}).every(([key,value])=>${data}.readings.find(r=>r.id===${original.id})[key]===value)`, 'FR04-C5 returning to Read retains the complete original reading');
-  await readAction('edit',original.id);await edit({status:'Paused'});await evaluate(`window.beforeWrite=${storage};window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('Full','QuotaExceededError')}`);await click('[name=confirmFieldClear]');await submit();
-  await check(`document.querySelector('#form-dialog').open && document.querySelector('[name=confirmFieldClear]').checked && document.querySelector('[name=yearRead]').value==='2024' && document.querySelector('[name=grade]').value==='0' && ${storage}===window.beforeWrite && !document.querySelector('[type=submit]').disabled`, 'FR04-C5 quota failure preserves original data, values and current consent for retry');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);await submit();await reload();
+  await readAction('edit',original.id);await edit({status:'Paused'});await evaluate(`window.beforeWrite=${storage};window.originalFetch=window.fetch;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')return Promise.reject(new TypeError('Failed to fetch'));return window.originalFetch.apply(this,arguments)}`);await click('[name=confirmFieldClear]');await submit();
+  await check(`document.querySelector('#form-dialog').open && document.querySelector('[name=confirmFieldClear]').checked && document.querySelector('[name=yearRead]').value==='2024' && document.querySelector('[name=grade]').value==='0' && ${storage}===window.beforeWrite && !document.querySelector('[type=submit]').disabled`, 'FR04-C5 save failure preserves original data, values and current consent for retry');
+  await evaluate(`window.fetch=window.originalFetch`);await submit();await reload();
   await check(`${data}.readings.some(r=>r.id===${original.id} && r.status==='Paused' && r.yearRead===null && r.grade===null && r.recommendedBy==='Keep recommendation' && r.notes===${JSON.stringify(original.notes)})`, 'FR04-C4/C5 successful retry removes results and preserves recommendation/notes');
   // Capture the actual clearance warning, with keyboard focus on its consent control.
   const capture=await fixture('Read');await reload();await readAction('edit',capture.id);await edit({status:'Reading'});await submit();
@@ -186,19 +191,18 @@ try {
     await check(`document.documentElement.scrollWidth<=innerWidth && document.querySelector('#form-dialog').scrollWidth<=document.querySelector('#form-dialog').clientWidth`, `FR04 clearance fits ${width}px`);
     const shot=await call('Page.captureScreenshot',{format:'png'});await writeFile(`${shotDir}/fr04-status-${width}.png`,Buffer.from(shot.data,'base64'));
   }await close();
-  // Acquire the writer lock in this page, then verify the confirmed edit in another real tab.
-  await evaluate(`(async()=>{const api=await import('./js/store.js');await api.saveReading({id:${capture.id},notes:${JSON.stringify(capture.notes)}})})()`);
+  // The server is the single source of truth: a confirmed edit made in another real tab is saved and seen here.
   extraTab=await (await fetch(`${endpoint}/json/new?about:blank`,{method:'PUT'})).json();extraSocket=new WebSocket(extraTab.webSocketDebuggerUrl);await new Promise(r=>extraSocket.addEventListener('open',r,{once:true}));let secondId=0;
   const secondCall=(method,params={})=>new Promise((resolve,reject)=>{const id=++secondId;const listener=e=>{const m=JSON.parse(e.data);if(m.id!==id)return;extraSocket.removeEventListener('message',listener);m.error?reject(Error(m.error.message)):resolve(m.result)};extraSocket.addEventListener('message',listener);extraSocket.send(JSON.stringify({id,method,params}))});
   const secondEval=async expression=>{const r=await secondCall('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value};
   await secondCall('Network.enable');await secondCall('Network.setCacheDisabled',{cacheDisabled:true});await secondCall('Page.navigate',{url:`${base}/#readings`});
   for(let n=0;n<100;n++){if(await secondEval(`document.querySelector('#preview-button')?.disabled===false`))break;await new Promise(r=>setTimeout(r,50))}
   await secondEval(`document.querySelector('[data-reading-id="${capture.id}"][data-reading-action=edit]').click()`);for(let n=0;n<100;n++){if(await secondEval(`!!document.querySelector('[name=status]')`))break;await new Promise(r=>setTimeout(r,50))}
-  const beforeConflict=await evaluate(storage);
   await secondEval(`const status=document.querySelector('[name=status]');status.value='Paused';status.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[name=confirmFieldClear]').click();document.querySelector('#form-dialog form').requestSubmit()`);
-  for(let n=0;n<100;n++){if(await secondEval(`document.querySelector('[data-form-message]')?.hidden===false`))break;await new Promise(r=>setTimeout(r,50))}
-  assert.equal(await secondEval(`document.querySelector('[data-form-message]').textContent.includes('Another tab') && document.querySelector('[name=yearRead]').value==='2024' && document.querySelector('[name=grade]').value==='0' && document.querySelector('[name=confirmFieldClear]').checked`),true);checks++;console.log('PASS FR04-C5 real writer conflict preserves confirmed status draft');
-  await check(`${storage}===${JSON.stringify(beforeConflict)}`, 'FR04-C5 conflicting confirmed edit makes no write');extraSocket.close();await fetch(`${endpoint}/json/close/${extraTab.id}`);extraTab=undefined;
+  for(let n=0;n<100;n++){if(await secondEval(`!document.querySelector('#form-dialog').open`))break;await new Promise(r=>setTimeout(r,50))}
+  assert.equal(await secondEval(`!document.querySelector('#form-dialog').open`),true,'FR04-C5 confirmed edit in a second tab is saved');console.log('PASS FR04-C5 confirmed edit in a second tab is saved');checks++;
+  await reload();
+  await check(`${data}.readings.some(r=>r.id===${capture.id} && r.status==='Paused' && r.yearRead===null && r.grade===null)`, 'FR04-C5 first tab sees the second tab change after reload');extraSocket.close();await fetch(`${endpoint}/json/close/${extraTab.id}`);extraTab=undefined;
   await click('#reset-data');await click('#form-dialog .button-danger');await wait(`document.querySelector('#announcement').textContent.includes('restored')`);
   await check(`${data}.books.length===143 && ${data}.readings.length===143`, 'reset restores the seed after the status matrix');
   assert.deepEqual(exceptions,[],'no uncaught browser exceptions');console.log(`PASS ${++checks} checks; 25 persisted status pairs; no uncaught browser exceptions`);

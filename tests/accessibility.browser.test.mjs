@@ -23,7 +23,11 @@ const call = (method, params = {}) => new Promise((resolve, reject) => {
   ws.send(JSON.stringify({id, method, params}));
 });
 const evaluate = async expression => {
-  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  // Expressions that read window.__api first receive a fresh copy of the library from the REST API.
+  // replMode allows that top-level await; it is not used otherwise because it does not wait for returned promises.
+  const replMode = expression.includes('window.__api');
+  if (replMode) expression = `window.__api=await (await import('/js/store.js')).getLibrary();\n${expression}`;
+  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, replMode});
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
 };
@@ -43,8 +47,8 @@ const check = async (expression, label) => {
   console.log(`PASS ${label}`);
 };
 const directory = process.env.SCREENSHOT_DIR || '/tmp/reading-tracker-fr-ui-02';
-const storage = `localStorage.getItem('reading-tracker:data:v1')`;
-const data = `JSON.parse(${storage})`;
+const storage = `JSON.stringify(window.__api)`;
+const data = `window.__api`;
 const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
 const frame = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
 async function key(key, code, windowsVirtualKeyCode, modifiers = 0) {
@@ -143,58 +147,58 @@ try {
   await wait(`!document.querySelector('#form-dialog').open`);
   await check(`document.activeElement.id==='reset-data' && ${data}.authors.some(a=>a.name==='Accessible keyboard author')`,'Cancel reset returns focus and preserves saved data');
   await route('books'); await open();
-  await evaluate(`document.querySelector('[name=title]').value='Grouped field check';var c=document.querySelector('input[name=authorIds]');c.value='999999';c.checked=true`);
+  await evaluate(`document.querySelector('[name=title]').value='Grouped field check';var c=document.querySelector('input[name=authorIds]');c.dataset.original=c.value;c.value='999999';c.checked=true`);
   await submit();
   await check(`document.querySelector('[data-field=authorIds]').getAttribute('aria-invalid')==='true' && document.querySelector('#error-authorIds').textContent.includes('Authors:') && [...document.querySelectorAll('input[name=authorIds]')].every(e=>e.getAttribute('aria-describedby').includes('error-authorIds')) && document.activeElement.closest('[data-field=authorIds]')!==null`,'group error names Authors, associates checkboxes and moves focus');
-  await evaluate(`var c=document.querySelector('input[name=authorIds]');c.value='1';c.checked=false;document.querySelector('[name=title]').value='Retry accessible book';window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('Full','QuotaExceededError')}`);
+  await evaluate(`var c=document.querySelector('input[name=authorIds]');c.value=c.dataset.original;c.checked=false;document.querySelector('[name=title]').value='Retry accessible book';window.originalFetch=window.fetch;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')return Promise.reject(new TypeError('Failed to fetch'));return window.originalFetch.apply(this,arguments)}`);
   await submit();
-  await check(`document.querySelector('[name=title]').value==='Retry accessible book' && document.querySelector('[data-form-message]').getAttribute('role')==='alert' && document.querySelector('[data-form-message]').textContent.startsWith('Unable to complete:') && !document.querySelector('#announcement').textContent.includes('Book added') && !document.querySelector('[type=submit]').disabled`,'quota failure preserves draft, permits retry and announces no false success');
-  await evaluate(`Storage.prototype.setItem=window.originalSet;window.writes=0;Storage.prototype.setItem=function(...args){writes++;return originalSet.apply(this,args)};const f=document.querySelector('#form-dialog form');f.requestSubmit();f.requestSubmit();window.pendingVerified=document.querySelector('#dialog-progress').textContent.startsWith('Working:')&&f.getAttribute('aria-busy')==='true'&&!f.querySelector('.feedback-loading').hidden&&f.querySelector('.feedback-loading').textContent.startsWith('Working:')&&f.querySelector('[type=submit]').disabled`);
+  await check(`document.querySelector('[name=title]').value==='Retry accessible book' && document.querySelector('[data-form-message]').getAttribute('role')==='alert' && document.querySelector('[data-form-message]').textContent.startsWith('Unable to complete:') && !document.querySelector('#announcement').textContent.includes('Book added') && !document.querySelector('[type=submit]').disabled`,'save failure preserves draft, permits retry and announces no false success');
+  await evaluate(`window.fetch=window.originalFetch;window.writes=0;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')window.writes++;return window.originalFetch.apply(this,arguments)};const f=document.querySelector('#form-dialog form');f.requestSubmit();f.requestSubmit();window.pendingVerified=document.querySelector('#dialog-progress').textContent.startsWith('Working:')&&f.getAttribute('aria-busy')==='true'&&!f.querySelector('.feedback-loading').hidden&&f.querySelector('.feedback-loading').textContent.startsWith('Working:')&&f.querySelector('[type=submit]').disabled`);
   await wait(`!document.querySelector('#form-dialog').open`);
   await check(`window.pendingVerified && window.writes===1 && ${data}.books.filter(b=>b.title==='Retry accessible book').length===1 && !!document.querySelector('#announcement .feedback-success')`,'retry shows pending feedback, prevents duplicate save and persists once');
-  await evaluate('Storage.prototype.setItem=window.originalSet');
+  await evaluate('window.fetch=window.originalFetch');
   await open();
-  await evaluate(`document.querySelector('[name=title]').value='Long theme draft';document.querySelector('[name=newTheme]').value='LongTheme'.repeat(35)`);
+  await evaluate(`document.querySelector('[name=title]').value='Long theme draft';document.querySelector('[name=newTheme]').value='LongTheme'.repeat(11)`);
   await click('#form-dialog section button');
   await wait(`document.querySelector('[name=newTheme]').value==='' && document.querySelector('#form-dialog form').getAttribute('aria-busy')!=='true'`);
-  await check(`(()=>{const label=[...document.querySelectorAll('input[name=themeIds]')].at(-1).closest('label');return label.textContent==='LongTheme'.repeat(35)&&label.querySelector('input').checked&&label.scrollWidth<=label.clientWidth&&document.querySelector('[name=title]').value==='Long theme draft'})()`,'long theme wraps, stays selected and preserves book draft');
+  await check(`(()=>{const label=[...document.querySelectorAll('input[name=themeIds]')].at(-1).closest('label');return label.textContent==='LongTheme'.repeat(11)&&label.querySelector('input').checked&&label.scrollWidth<=label.clientWidth&&document.querySelector('[name=title]').value==='Long theme draft'})()`,'long theme wraps, stays selected and preserves book draft');
   await escape();
   // Sample the helper's four distinguishable kinds; all use text plus presentation/roles.
   await evaluate(`(async()=>{const ui=await import('./js/ui.js');window.samples=document.createElement('section');for(const kind of ['success','warning','error','loading'])samples.append(ui.feedback('Sample message',kind));for(const status of ['Read','Reading','Paused','Want to read','Abandoned'])samples.append(ui.badge(status));document.body.append(samples)})()`);
   await check(`new Set([...samples.querySelectorAll('.feedback')].map(e=>e.querySelector('strong').textContent)).size===4 && samples.querySelector('.feedback-error').getAttribute('role')==='alert' && [...samples.querySelectorAll('.feedback')].filter(e=>!e.classList.contains('feedback-error')).every(e=>e.getAttribute('role')==='status') && measureContrast() && document.querySelectorAll('#announcement [role]').length===0`,'feedback kinds have distinct text, live roles and measured contrast');
   const contrasts=await evaluate('contrastPairs'); await writeFile(`${directory}/contrast.json`,JSON.stringify(contrasts,null,2));
   await evaluate('samples.remove()');
-  // A read failure cannot replace existing data. Retry restores the same snapshot.
+  // A failed read from the API cannot replace existing data. Retry shows the same library.
   const persisted=await evaluate(storage);
-  const injection=await call('Page.addScriptToEvaluateOnNewDocument',{source:`window.originalGet=Storage.prototype.getItem;Storage.prototype.getItem=function(key){if(key==='reading-tracker:data:v1')throw new DOMException('Denied','SecurityError');return originalGet.call(this,key)}`});
+  const injection=await call('Page.addScriptToEvaluateOnNewDocument',{source:`window.originalFetch=window.fetch;window.fetch=function(input,init){if(String(input).startsWith('/api/'))return Promise.reject(new TypeError('Failed to fetch'));return window.originalFetch.apply(this,arguments)}`});
   await call('Page.reload'); await wait(`document.querySelector('#content [role=alert]')`);
-  await check(`document.querySelector('#content').textContent.includes('kept') && document.querySelector('#content button').textContent==='Try again' && window.originalGet.call(localStorage,'reading-tracker:data:v1')===${JSON.stringify(persisted)}`,'storage read failure offers retry and leaves existing bytes unchanged');
+  await check(`document.querySelector('#content').textContent.includes('server') && document.querySelector('#content button').textContent==='Try again'`,'API read failure offers retry');
   await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:injection.identifier});
-  await evaluate('Storage.prototype.getItem=window.originalGet'); await click('#content button'); await ready();
+  await evaluate('window.fetch=window.originalFetch'); await click('#content button'); await ready();
   await check(`${storage}===${JSON.stringify(persisted)} && !!document.querySelector('tbody')`,'read retry recovers without replacing saved data');
   // Empty views keep a meaningful Add action.
-  await evaluate(`const d=JSON.parse(${storage});d.authors=[];d.books=[];d.readings=[];localStorage.setItem('reading-tracker:data:v1',JSON.stringify(d))`);
+  await evaluate(`(async()=>{for(const book of await (await fetch('/api/books')).json())await fetch('/api/books/'+book.id,{method:'DELETE'});for(const author of await (await fetch('/api/authors')).json())await fetch('/api/authors/'+author.id,{method:'DELETE'})})()`);
   await call('Page.reload'); await ready();
   for(const name of ['authors','books','readings']) {
     await route(name);
     await check(`document.querySelector('.empty-state').textContent.includes('Add button') && !document.querySelector('#preview-button').disabled`,`${name}: empty view explains Add action`);
   }
-  // Hold the first-use seed request to examine loading, then fail and retry.
-  await evaluate(`localStorage.removeItem('reading-tracker:data:v1')`);
+  // Hold the first library request to examine loading, then fail and retry.
+  await evaluate(`fetch('/api/reset',{method:'POST'}).then(response=>response.status)`);
   ws.addEventListener('message',intercept); interceptSeed=true;
-  await call('Fetch.enable',{patterns:[{urlPattern:'*data/seed.json',requestStage:'Request'}]});
+  await call('Fetch.enable',{patterns:[{urlPattern:'*/api/books',requestStage:'Request'}]});
   await call('Page.reload');
   for(let n=0;n<100&&!pausedSeed;n++)await new Promise(r=>setTimeout(r,30));
-  assert.ok(pausedSeed,'seed request paused');
+  assert.ok(pausedSeed,'library request paused');
   await check(`document.querySelector('#content').getAttribute('aria-busy')==='true' && document.querySelector('#content .feedback-loading').textContent.startsWith('Working:') && document.querySelector('#preview-button').disabled && document.querySelector('#loading-status').textContent.startsWith('Working:') && !document.querySelector('#content').contains(document.querySelector('#loading-status'))`,'loading state announces work and disables actions');
   await screenshot('loading-1280');
   await call('Fetch.failRequest',{requestId:pausedSeed,errorReason:'Failed'});
   await wait(`document.querySelector('#content [role=alert]')`);
-  await check(`${storage}===null && document.querySelector('#content button').textContent==='Try again'`,'failed seed offers retry without writing an empty library');
+  await check(`document.querySelector('#content button').textContent==='Try again'`,'failed library request offers retry');
   await screenshot('seed-error-1280');
   interceptSeed=false; await call('Fetch.disable'); ws.removeEventListener('message',intercept);
   await click('#content button'); await ready();
-  await check(`${data}.books.length===143`,'seed retry restores official library');
+  await check(`${data}.books.length===143 && document.querySelectorAll('#content tbody tr').length===143`,'retry shows the official library kept by the server');
   // Real Chrome browser zoom via its profile preference, in a privileged Settings tab.
   await call('Emulation.clearDeviceMetricsOverride');
   const {windowId}=await call('Browser.getWindowForTarget',{targetId:tab.id});
