@@ -1,6 +1,7 @@
 // FR-03 readings integration checks. Use a dedicated Chrome profile as in GUIA_FRONTEND.
 // Start the HTTP server and a dedicated Chrome profile as documented in GUIA_FRONTEND.
-// This test replaces ONLY this application's storage key in its dedicated test tab.
+// Runs against the Spring Boot application started by check-frontend.mjs (temporary database).
+// It starts from POST /api/reset and reads saved data back through the REST API.
 import assert from 'node:assert/strict';
 import { captureBrowserFailure } from './browser-diagnostics.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,7 +26,11 @@ const call = (method, params = {}) => new Promise((resolve, reject) => {
   ws.send(JSON.stringify({id, method, params}));
 });
 const evaluate = async expression => {
-  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  // Expressions that read window.__api first receive a fresh copy of the library from the REST API.
+  // replMode allows that top-level await; it is not used otherwise because it does not wait for returned promises.
+  const replMode = expression.includes('window.__api');
+  if (replMode) expression = `window.__api=await (await import('/js/store.js')).getLibrary();\n${expression}`;
+  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, replMode});
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
 };
@@ -43,8 +48,8 @@ const check = async (expression, label) => {
   console.log(`PASS ${label}`);
 };
 const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-const storage = `localStorage.getItem('reading-tracker:data:v1')`;
-const data = `JSON.parse(${storage})`;
+const storage = `JSON.stringify(window.__api)`;
+const data = `window.__api`;
 const submit = async () => {
   await evaluate(`document.querySelector('#form-dialog form').requestSubmit()`);
   await wait(`!document.querySelector('#form-dialog').open || document.querySelector('#form-dialog form').getAttribute('aria-busy') !== 'true'`);
@@ -85,16 +90,16 @@ try {
   await call('Runtime.enable');await call('Page.enable');
   await call('Page.navigate',{url:`${base}/#readings`});
   await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !!document.querySelector('tbody')`);
-  await evaluate(`localStorage.removeItem('reading-tracker:data:v1')`);await reload();
+  await evaluate(`fetch('/api/reset',{method:'POST'}).then(response=>response.status)`);await reload();
   await check(`document.querySelector('#page-title').textContent==='Reading History' && document.querySelectorAll('th[aria-sort]').length===5 && ${data}.readings.length===143`, 'official history and its five sortable columns retained');
   const book=await evaluate(`(async()=>{const api=await import('./js/store.js');return api.saveBook({title:'Reading Browser Book',publicationYear:2000})})()`);
   await add();
   await check(`document.activeElement.name==='bookId' && !document.querySelector('[type=submit]').disabled && document.querySelector('[name=status]').options.length===5`, 'global Add reading focuses book and offers five official statuses');
   await fill({bookId:String(book.id),status:'Want to read',priority:'High',recommendedBy:'A friend',notes:'Original notes\n<img src=x onerror=alert(1)>'});
-  await evaluate(`window.originalSet=Storage.prototype.setItem;window.writes=0;Storage.prototype.setItem=function(...args){window.writes++;return window.originalSet.apply(this,args)};const form=document.querySelector('#form-dialog form');form.requestSubmit();form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));window.protected=document.querySelector('#close-dialog').disabled&&!document.querySelector('#form-dialog').dispatchEvent(new Event('cancel',{cancelable:true}))`);
+  await evaluate(`window.originalFetch=window.fetch;window.writes=0;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')window.writes++;return window.originalFetch.apply(this,arguments)};const form=document.querySelector('#form-dialog form');form.requestSubmit();form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));window.protected=document.querySelector('#close-dialog').disabled&&!document.querySelector('#form-dialog').dispatchEvent(new Event('cancel',{cancelable:true}))`);
   await wait(`!document.querySelector('#form-dialog').open`);
   await check(`window.writes===1 && window.protected && document.activeElement.id==='announcement'`, 'FR03-C1 create is persisted once and protects pending close/duplicate submit');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);
+  await evaluate(`window.fetch=window.originalFetch`);
   const original=await evaluate(`${data}.readings.find(r=>r.bookId===${book.id})`);await reload();
   await check(`${data}.readings.some(r=>r.id===${original.id} && r.bookId===${book.id} && r.priority==='High' && r.recommendedBy==='A friend') && document.querySelector('tbody').textContent.includes('Reading Browser Book')`, 'FR03-C1 creation survives reload with numeric book reference');
   await readAction('view',original.id);
@@ -139,9 +144,9 @@ try {
   await check(`!document.querySelector('[name=confirmFieldClear]').checked`, 'changing status invalidates earlier clearance consent');
   await close();await check(`${storage}===window.beforeWrite`, 'canceling incompatible edit makes no write');
   await readAction('edit',reread.id);await edit({status:'Paused'});await click('[name=confirmFieldClear]');
-  await evaluate(`window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('Full','QuotaExceededError')}`);await submit();
-  await check(`document.querySelector('#form-dialog').open && document.querySelector('[name=yearRead]').value==='2024' && document.querySelector('[name=grade]').value==='0' && !document.querySelector('[type=submit]').disabled && ${storage}===window.beforeWrite`, 'quota failure during confirmed edit retains record and draft without false success');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);await submit();await reload();
+  await evaluate(`window.originalFetch=window.fetch;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')return Promise.reject(new TypeError('Failed to fetch'));return window.originalFetch.apply(this,arguments)}`);await submit();
+  await check(`document.querySelector('#form-dialog').open && document.querySelector('[name=yearRead]').value==='2024' && document.querySelector('[name=grade]').value==='0' && !document.querySelector('[type=submit]').disabled && ${storage}===window.beforeWrite`, 'save failure during confirmed edit retains record and draft without false success');
+  await evaluate(`window.fetch=window.originalFetch`);await submit();await reload();
   await check(`${data}.readings.some(r=>r.id===${reread.id} && r.status==='Paused' && r.yearRead===null && r.grade===null && r.notes==='Re-read notes')`, 'retry saves confirmed edit without losing notes');
   await readAction('edit',reread.id);await fill({notes:'Changed notes',recommendedBy:'New recommendation'});await submit();await reload();
   await check(`${data}.readings.some(r=>r.id===${reread.id} && r.notes==='Changed notes' && r.recommendedBy==='New recommendation')`, 'FR03-C1 optional edits persist after reload');
@@ -165,10 +170,9 @@ try {
   await click('#form-dialog [data-reading-action="edit"][data-reading-id="'+original.id+'"]');
   await wait(`!!document.querySelector('[data-open-error]')`);
   await check(`document.querySelector('[data-open-error]').textContent.includes('Record not found') && document.activeElement.hasAttribute('data-open-error') && !document.querySelector('#form-dialog form')`, 'stale reading lookup displays and focuses 404 inside the open book dialog');await close();
-  // Standalone creation failure + second-tab writer conflict.
+  // Standalone creation failure.
   await hash('readings');await add();await fill({bookId:String(book.id),status:'Want to read',notes:'Pending draft'});
-  await evaluate(`window.dispatchEvent(new StorageEvent('storage',{key:'reading-tracker:data:v1'}))`);
-  await check(`document.querySelector('[name=notes]').value==='Pending draft' && document.querySelector('#form-dialog').open`, 'storage event does not replace an open reading draft');await close();
+  await close();
   await wait(`document.querySelector('#content').getAttribute('aria-busy')==='false'`);
   extraTab=await (await fetch(`${endpoint}/json/new?about:blank`,{method:'PUT'})).json();extraSocket=new WebSocket(extraTab.webSocketDebuggerUrl);await new Promise(r=>extraSocket.addEventListener('open',r,{once:true}));let secondId=0;
   const secondCall=(method,params={})=>new Promise((resolve,reject)=>{const id=++secondId;const listener=e=>{const m=JSON.parse(e.data);if(m.id!==id)return;extraSocket.removeEventListener('message',listener);m.error?reject(Error(m.error.message)):resolve(m.result)};extraSocket.addEventListener('message',listener);extraSocket.send(JSON.stringify({id,method,params}))});
@@ -176,12 +180,14 @@ try {
   await secondCall('Network.enable');await secondCall('Network.setCacheDisabled',{cacheDisabled:true});await secondCall('Page.navigate',{url:`${base}/#readings`});
   for(let n=0;n<100;n++){if(await secondEval(`document.querySelector('#preview-button')?.disabled===false`))break;await new Promise(r=>setTimeout(r,50))}
   await secondEval(`document.querySelector('#preview-button').click()`);for(let n=0;n<100;n++){if(await secondEval(`!!document.querySelector('[name=bookId]')`))break;await new Promise(r=>setTimeout(r,50))}
-  await secondEval(`document.querySelector('[name=notes]').value='Other tab draft';document.querySelector('#form-dialog form').requestSubmit()`);for(let n=0;n<100;n++){if(await secondEval(`document.querySelector('[data-form-message]')?.hidden===false`))break;await new Promise(r=>setTimeout(r,50))}
-  assert.equal(await secondEval(`document.querySelector('[data-form-message]').textContent.includes('Another tab') && document.querySelector('[name=notes]').value==='Other tab draft'`),true);checks++;console.log('PASS real second-tab conflict preserves reading draft');extraSocket.close();await fetch(`${endpoint}/json/close/${extraTab.id}`);extraTab=undefined;
+  // The server is shared by every tab: a reading saved in a second real tab is visible here.
+  await secondEval(`document.querySelector('[name=notes]').value='Other tab reading';document.querySelector('#form-dialog form').requestSubmit()`);for(let n=0;n<100;n++){if(await secondEval(`!document.querySelector('#form-dialog').open`))break;await new Promise(r=>setTimeout(r,50))}
+  assert.equal(await secondEval(`!document.querySelector('#form-dialog').open`),true,'second tab saves its reading');extraSocket.close();await fetch(`${endpoint}/json/close/${extraTab.id}`);extraTab=undefined;
+  await check(`${data}.readings.filter(r=>r.notes==='Other tab reading').length===1`, 'reading saved in a second tab is stored once and visible here');
   await add();await fill({bookId:String(book.id),notes:'Saved after refresh failure'});
-  await evaluate(`window.originalGet=Storage.prototype.getItem;window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(...args){const result=window.originalSet.apply(this,args);Storage.prototype.getItem=function(){throw Error('Read unavailable')};return result}`);await submit();
+  await evaluate(`window.originalFetch=window.fetch;window.wrote=false;window.fetch=function(input,init={}){if(window.wrote)return Promise.reject(new TypeError('Failed to fetch'));if((init.method||'GET')!=='GET')window.wrote=true;return window.originalFetch.apply(this,arguments)}`);await submit();
   await check(`!document.querySelector('#form-dialog').open && document.querySelector('#announcement').textContent.includes('change was saved') && document.activeElement.id==='announcement'`, 'refresh failure after save reports persisted change accurately');
-  await evaluate(`Storage.prototype.getItem=window.originalGet;Storage.prototype.setItem=window.originalSet`);await reload();
+  await evaluate(`window.fetch=window.originalFetch`);await reload();
   await check(`${data}.readings.filter(r=>r.notes==='Saved after refresh failure').length===1`, 'refresh failure does not duplicate persisted reading');
   await add();await fill({bookId:String(book.id),status:'Read',yearRead:'2025',grade:'8.5',notes:'Keyboard and mobile check'});
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
@@ -199,10 +205,10 @@ try {
   await check(`!${data}.books.some(b=>b.id===${book.id}) && !${data}.readings.some(r=>r.bookId===${book.id}) && JSON.stringify(${data}.readings)===JSON.stringify(${JSON.stringify(unrelated)})`, 'FR03-C4 accepted cascade persists and preserves readings from other books');
   await add();await fill({title:'FR03 Combined Book'});await click('#include-first-reading');await fill({status:'Read'});await evaluate(`window.beforeWrite=${storage}`);await submit();
   await check(`!!document.querySelector('#error-yearRead').textContent && ${storage}===window.beforeWrite`, 'FR03-C2 invalid first reading leaves no partial book');await fill({yearRead:'2025',grade:'7.5'});
-  await evaluate(`window.originalSet=Storage.prototype.setItem;window.writes=0;Storage.prototype.setItem=function(...args){window.writes++;return window.originalSet.apply(this,args)}`);await submit();
-  await check(`window.writes===1 && ${data}.readings.some(r=>r.bookId===${data}.books.find(b=>b.title==='FR03 Combined Book').id && r.status==='Read' && r.grade===7.5)`, 'FR03-C2 book and optional first reading use one Save and one write');await evaluate(`Storage.prototype.setItem=window.originalSet`);
+  await evaluate(`window.originalFetch=window.fetch;window.writes=0;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')window.writes++;return window.originalFetch.apply(this,arguments)}`);await submit();
+  await check(`window.writes===1 && ${data}.readings.some(r=>r.bookId===${data}.books.find(b=>b.title==='FR03 Combined Book').id && r.status==='Read' && r.grade===7.5)`, 'FR03-C2 book and optional first reading use one Save and one write');await evaluate(`window.fetch=window.originalFetch`);
   await hash('readings');await reload();await check(`document.querySelector('tbody').textContent.includes('FR03 Combined Book')`, 'FR03-C2 combined reading appears in global history after reload');
-  await evaluate(`(()=>{const library=${data};library.books=[];library.readings=[];localStorage.setItem('reading-tracker:data:v1',JSON.stringify(library))})()`);await call('Page.reload');await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !document.querySelector('tbody')`);await add();
+  await evaluate(`(async()=>{for(const book of await (await fetch('/api/books')).json())await fetch('/api/books/'+book.id,{method:'DELETE'})})()`);await call('Page.reload');await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !document.querySelector('tbody')`);await add();
   await check(`document.querySelector('[type=submit]').disabled && document.querySelector('#form-dialog').textContent.includes('Add a book before')`, 'no-books state explains prerequisite and prevents invalid saving');await close();
   await click('#reset-data');await click('#form-dialog .button-danger');await wait(`document.querySelector('#announcement').textContent.includes('restored')`);
   await check(`${data}.books.length===143 && ${data}.readings.length===143`, 'reset restores official library after reading CRUD');

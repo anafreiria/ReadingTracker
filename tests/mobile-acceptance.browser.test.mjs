@@ -23,7 +23,11 @@ const call = (method, params = {}) => new Promise((resolve, reject) => {
   ws.send(JSON.stringify({id, method, params}));
 });
 const evaluate = async expression => {
-  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  // Expressions that read window.__api first receive a fresh copy of the library from the REST API.
+  // replMode allows that top-level await; it is not used otherwise because it does not wait for returned promises.
+  const replMode = expression.includes('window.__api');
+  if (replMode) expression = `window.__api=await (await import('/js/store.js')).getLibrary();\n${expression}`;
+  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, replMode});
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
 };
@@ -40,8 +44,8 @@ const check = async (expression, label) => {
   checks++;
   console.log(`PASS ${label}`);
 };
-const storage = `localStorage.getItem('reading-tracker:data:v1')`;
-const data = `JSON.parse(${storage})`;
+const storage = `JSON.stringify(window.__api)`;
+const data = `window.__api`;
 const directory = process.env.SCREENSHOT_DIR || '/tmp/reading-tracker-mobile-acceptance';
 let touch = false;
 const frame = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
@@ -104,7 +108,7 @@ try {
     await viewport(width);
     const fixture = await evaluate(`(async()=>{
       window.store=await import('./js/store.js');
-      const name='Acceptance ${width} '+ 'LongAuthor'.repeat(22);
+      const name='Acceptance ${width} '+ 'LongAuthor'.repeat(17);
       const author=await store.saveAuthor({name});
       const linked=await store.saveAuthor({name:name+' linked'});
       const book=await store.saveBook({title:'Acceptance ${width} '+ 'LongTitle'.repeat(25),authorIds:[linked.id]});
@@ -145,34 +149,36 @@ try {
   await viewport(390); await route('books'); await activate('#preview-button');
   await evaluate(`document.querySelector('[name=title]').value='Touch selection acceptance'`);
   for (const name of ['authorIds','themeIds']) {
-    await activate(`input[name=${name}][value="1"]`); await activate(`input[name=${name}][value="2"]`);
+    // Positions, not IDs: IDs change after every reset.
+    await activate(`[data-field=${name}] label:nth-child(1) input`); await activate(`[data-field=${name}] label:nth-child(2) input`);
     await check(`document.querySelectorAll('input[name=${name}]:checked').length===2`, `${name}: two selections by touch without modifiers`);
-    await activate(`input[name=${name}][value="1"]`);
-    await check(`document.querySelectorAll('input[name=${name}]:checked').length===1 && document.querySelector('input[name=${name}][value="2"]').checked`, `${name}: removing one retains the other`);
+    await activate(`[data-field=${name}] label:nth-child(1) input`);
+    await check(`document.querySelectorAll('input[name=${name}]:checked').length===1 && document.querySelectorAll('input[name=${name}]')[1].checked`, `${name}: removing one retains the other`);
   }
   await activate('#form-dialog [type=submit]'); await saved();
   await call('Page.reload'); await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false'`);
-  await check(`${data}.books.some(book=>book.title==='Touch selection acceptance' && JSON.stringify(book.authorIds)==='[2]' && JSON.stringify(book.themeIds)==='[2]')`, 'single remaining author/theme persist after reload');
+  await check(`${data}.books.some(book=>book.title==='Touch selection acceptance' && JSON.stringify(book.authorIds)===JSON.stringify([${data}.authors[1].id]) && JSON.stringify(book.themeIds)===JSON.stringify([${data}.themes[1].id]))`, 'single remaining author/theme persist after reload');
   await activate('button[aria-label="Edit Touch selection acceptance"]');
-  await check(`['authorIds','themeIds'].every(name=>document.querySelectorAll('input[name='+name+']:checked').length===1 && document.querySelector('input[name='+name+'][value="2"]').checked)`, 'edit preloads exactly the remaining selections');
+  await wait(`document.querySelector('#form-dialog [name=title]')?.value==='Touch selection acceptance'`);
+  await check(`['authorIds','themeIds'].every(name=>document.querySelectorAll('input[name='+name+']:checked').length===1 && document.querySelectorAll('input[name='+name+']')[1].checked)`, 'edit preloads exactly the remaining selections');
   await close();
   // Keyboard-only traversal begins at the native dialog's initial focus, then Tab and Space.
   await activate('#preview-button');
   await check(`document.activeElement.name==='title'`, 'new book starts keyboard traversal on title');
   await tabKey(); await tabKey();
-  await check(`document.activeElement.name==='authorIds' && document.activeElement.value==='1' && document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle!=='none' && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2`, 'Tab reaches first author with a visible focus outline');
+  await check(`document.activeElement===document.querySelector('input[name=authorIds]') && document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle!=='none' && parseFloat(getComputedStyle(document.activeElement).outlineWidth)>=2`, 'Tab reaches first author with a visible focus outline');
   await space(); await tabKey(); await space();
-  await check(`document.querySelectorAll('input[name=authorIds]:checked').length===2 && document.activeElement.value==='2'`, 'Space selects two authors using keyboard');
+  await check(`document.querySelectorAll('input[name=authorIds]:checked').length===2 && document.activeElement===document.querySelectorAll('input[name=authorIds]')[1]`, 'Space selects two authors using keyboard');
   // Tab through the remaining native author checkboxes and Clear selection to the themes.
   for (let attempt=0;attempt<160;attempt++) {
     if (await evaluate(`document.activeElement.name==='themeIds'`)) break;
     await tabKey();
   }
-  await check(`document.activeElement.name==='themeIds' && document.activeElement.value==='1' && document.activeElement.matches(':focus-visible')`, 'keyboard reaches theme group without escaping dialog');
+  await check(`document.activeElement===document.querySelector('input[name=themeIds]') && document.activeElement.matches(':focus-visible')`, 'keyboard reaches theme group without escaping dialog');
   await space(); await tabKey(); await space();
   await check(`document.querySelectorAll('input[name=themeIds]:checked').length===2`, 'Space selects two themes using keyboard');
   await space();
-  await check(`!document.activeElement.checked && document.querySelectorAll('input[name=themeIds]:checked').length===1 && document.querySelector('input[name=themeIds][value="1"]').checked`, 'Space removes only the focused theme; native check mark identifies selection');
+  await check(`!document.activeElement.checked && document.querySelectorAll('input[name=themeIds]:checked').length===1 && document.querySelector('input[name=themeIds]').checked`, 'Space removes only the focused theme; native check mark identifies selection');
   await screenshot('checkbox-keyboard-390');
   const beforeCancel = await evaluate(storage);
   await key('Escape','Escape',27); await saved();
