@@ -324,6 +324,8 @@ A submissão exige repositório GitHub público e tag `delivery-1` no commit ava
 
 A Entrega 2 exige Java 21+, Spring Boot 4.x, API REST, persistência em banco e frontend integrado, além de **vídeo de até 15 minutos acessível sem login** e tag `delivery-2`. **Vídeo:** [Apresentação final da Entrega 2](https://drive.google.com/file/d/1h2-6GCM82x4s4njoMNq4T9T39_12Iq7n/view). O planejamento e o checklist final estão no [roteiro do backend](docs/ROTEIRO_BACKEND.md#10-checklist-final-da-entrega-2).
 
+A autoavaliação acordada pela equipe para a Entrega 2 é **5,0/5,0**. É uma estimativa da equipe; a nota final cabe ao professor.
+
 ### Submissão da Entrega 2
 
 - Publicar o frontend e o backend integrados em um **repositório GitHub público**, com o README atualizado.
