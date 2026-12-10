@@ -30,7 +30,7 @@ Na raiz do projeto (pasta com `pom.xml`):
 No Windows:
 
 ```powershell
-mvnw.cmd spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
 A primeira execução baixa as dependências e pode levar alguns minutos. Quando o log mostrar `Started ReadingTrackerApplication`, abra **http://localhost:8080**. `Ctrl+C` encerra a aplicação. Se a porta 8080 estiver ocupada, use `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081` e abra a porta escolhida.
@@ -219,7 +219,7 @@ A composição da equipe deve ser mantida entre as duas entregas. Cada integrant
 | Frontend | Ana Flavia Freiria e Otávio de Oliveira | Telas, HTML/CSS/JavaScript, validações no navegador, localStorage na entrega 1 e integração com a API na entrega 2 |
 | Backend | Aurelio Junior, Pedro Luccas e Raissa Peret | API Spring Boot, regras e validações no servidor, banco persistente, importação do seed e restauração |
 
-Integração, testes de aceitação, documentação, declaração de uso de IA, revisão e preparação das entregas são responsabilidades compartilhadas. Durante a primeira etapa, Aurelio, Pedro e Raissa também preparam o backend e apoiam a revisão e os testes do frontend. A divisão interna das tarefas de cada frente será registrada no Trello.
+Integração, testes de aceitação, documentação, declaração de uso de IA, revisão e preparação das entregas são responsabilidades compartilhadas. Durante a primeira etapa, Aurelio, Pedro e Raissa também preparam o backend e apoiam a revisão e os testes do frontend.
 
 ## Requisitos obrigatórios
 
@@ -287,6 +287,10 @@ O script confere a sintaxe dos módulos, roda os testes de domínio e do `store.
 
 Os workflows [Backend](.github/workflows/backend.yml) e [Frontend](.github/workflows/frontend.yml) rodam em PRs e pushes para `hml` e `main`. As evidências da Entrega 1 estão nos [resultados de QA](docs/reports/FR-QA-01-revisao.md) e no [registro do aceite humano](docs/reports/E1-aceite-humano-ana.md).
 
+### Validação local da Entrega 2 (10/12/2026)
+
+Em Windows, `.\mvnw.cmd verify` concluiu com **BUILD SUCCESS**. A execução de `node scripts/check-frontend.mjs` também terminou com **Frontend checks passed**: 28 testes de Node.js e 446 verificações no Chrome (474 verificações aprovadas no total), sem falhas registradas. Os cenários automatizados abrangem CRUD, validações, integração com a API, reset, acessibilidade, responsividade e as 25 combinações de status.
+
 **Limites:** a automação usou Linux/Chrome e viewports de 360, 390, 768 e 1280 pixels, incluindo emulação. Não representa teste em aparelho físico, certificação WCAG ou validação com leitor de tela, Safari/iOS ou Firefox.
 
 ## Processo SDD e uso de inteligência artificial
@@ -318,12 +322,20 @@ A autoavaliação acordada pela equipe para a Entrega 1 é **5,0/5,0**, com [jus
 
 A submissão exige repositório GitHub público e tag `delivery-1` no commit avaliado, enviada antes do prazo. Um integrante envia o link do repositório e a autoavaliação para **pagliares@bcc.unifal-mg.edu.br**, com os demais em cópia e assunto `Reading Tracker – Delivery 1 – [nomes dos estudantes]`. **A Entrega 1 não exige vídeo.**
 
-A Entrega 2 exige Java 21+, Spring Boot 4.x, API REST, persistência em banco e frontend integrado, além de **vídeo de até 15 minutos acessível sem login** e tag `delivery-2`. Vídeo: **link a incluir antes da entrega**. O planejamento e o checklist final estão no [roteiro do backend](docs/ROTEIRO_BACKEND.md#10-checklist-final-da-entrega-2).
+A Entrega 2 exige Java 21+, Spring Boot 4.x, API REST, persistência em banco e frontend integrado, além de **vídeo de até 15 minutos acessível sem login** e tag `delivery-2`. **Vídeo:** [Apresentação final da Entrega 2](https://drive.google.com/file/d/1h2-6GCM82x4s4njoMNq4T9T39_12Iq7n/view). O planejamento e o checklist final estão no [roteiro do backend](docs/ROTEIRO_BACKEND.md#10-checklist-final-da-entrega-2).
+
+### Submissão da Entrega 2
+
+- Publicar o frontend e o backend integrados em um **repositório GitHub público**, com o README atualizado.
+- Criar e enviar a tag `delivery-2` apontando para o commit final avaliado.
+- Disponibilizar o vídeo de apresentação (até 15 minutos) com acesso **sem necessidade de login**.
+- Registrar a **autoavaliação da equipe (0,0 a 5,0)**, conforme o resultado efetivamente acordado pelo grupo.
+- Um integrante envia o repositório, o vídeo e a autoavaliação para **pagliares@bcc.unifal-mg.edu.br**, com os demais integrantes em cópia e assunto `Reading Tracker – Delivery 2 – [nomes dos estudantes]`.
 
 ## Documentação
 
 - [Enunciado oficial — Reading Tracker Web Application](materiais/Reading_Tracker_Web_Application.pdf), atualizado em 16/10/2026.
-- [Repositório](https://github.com/anafreiria/ReadingTracker) e [quadro de tarefas](https://trello.com/b/VOzz4fDx).
+- [Repositório](https://github.com/anafreiria/ReadingTracker).
 - [Guia de desenvolvimento do frontend](docs/GUIA_FRONTEND.md).
 - [Contratos de dados e validação](docs/CONTRATOS_DADOS.md).
 - [Especificações e critérios de aceite](docs/specs/).
