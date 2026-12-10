@@ -1,13 +1,14 @@
-// Test infrastructure only. The application itself remains plain HTML/CSS/JS.
-import { createServer } from 'node:http';
+// Test infrastructure only. The application itself remains plain HTML/CSS/JS served by Spring Boot.
+// Browser tests run against the real API, with an H2 database in a temporary folder.
+import { createServer } from 'node:net';
 import { createWriteStream, existsSync } from 'node:fs';
 import { access, appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join, resolve, sep, extname } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 
 const root = resolve(import.meta.dirname, '..');
-const frontend = join(root, 'frontend');
+const frontend = join(root, 'src', 'main', 'resources', 'static');
 const smokeOnly = process.argv.includes('--smoke-only');
 if (process.argv.slice(2).some(argument => argument !== '--smoke-only')) throw Error('Usage: node scripts/check-frontend.mjs [--smoke-only]');
 if (Number(process.versions.node.split('.')[0]) < 24) throw Error('Frontend checks require Node 24 or newer.');
@@ -15,8 +16,8 @@ const reportBase = process.env.FRONTEND_REPORT_DIR ? resolve(process.env.FRONTEN
 await mkdir(reportBase, {recursive: true});
 const reports = await mkdtemp(join(reportBase, 'reading-tracker-check-'));
 const results = [];
-let activeChild, browser, browserError, browserLog, serverLog, server, profile, cancelled = false, failure;
-const cancel = () => { cancelled = true; activeChild?.kill('SIGTERM'); browser?.kill('SIGTERM'); };
+let activeChild, browser, browserError, browserLog, serverLog, application, dataDir, profile, cancelled = false, failure;
+const cancel = () => { cancelled = true; activeChild?.kill('SIGTERM'); browser?.kill('SIGTERM'); application?.kill('SIGTERM'); };
 process.once('SIGINT', cancel);
 process.once('SIGTERM', cancel);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -59,27 +60,71 @@ async function javaScriptFiles(directory) {
   return files.sort();
 }
 
-async function startServer() {
-  serverLog = createWriteStream(join(reports, 'server.log'));
-  const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png'};
-  server = createServer(async (request, response) => {
-    let status = 500;
-    try {
-      if (!['GET', 'HEAD'].includes(request.method)) { status = 405; response.writeHead(status).end(); return; }
-      const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-      const file = resolve(frontend, `.${pathname}${pathname.endsWith('/') ? 'index.html' : ''}`);
-      if (!file.startsWith(`${frontend}${sep}`) || pathname.includes('\0')) { status = 403; response.writeHead(status).end(); return; }
-      const bytes = await readFile(file);
-      status = 200;
-      response.writeHead(status, {'Content-Type': `${types[extname(file)] || 'application/octet-stream'}; charset=utf-8`, 'Cache-Control': 'no-store'});
-      response.end(request.method === 'HEAD' ? undefined : bytes);
-    } catch (error) {
-      status = ['ENOENT', 'EISDIR'].includes(error.code) ? 404 : error instanceof URIError ? 400 : 500;
-      response.writeHead(status).end();
-    } finally { serverLog.write(`${request.method} ${request.url} ${status}\n`); }
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const {port} = probe.address(); probe.close(() => resolve(port)); });
   });
-  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-  return `http://127.0.0.1:${server.address().port}`;
+}
+
+// Builds the jar once (the Java tests run in the backend workflow) and returns its path.
+async function buildApplication() {
+  console.log('\n[build-application]');
+  const started = Date.now();
+  const windows = process.platform === 'win32';
+  const log = createWriteStream(join(reports, 'build-application.log'));
+  const child = spawn(windows ? 'mvnw.cmd' : './mvnw', ['-q', '-B', '-DskipTests', 'package'],
+    {cwd: root, shell: windows, stdio: ['ignore', 'pipe', 'pipe']});
+  activeChild = child;
+  child.stdout.pipe(log, {end: false});
+  child.stderr.pipe(log, {end: false});
+  const outcome = await new Promise(resolve => {
+    child.once('error', error => resolve({code: null, signal: null, error: error.message}));
+    child.once('close', (code, signal) => resolve({code, signal, error: null}));
+  });
+  activeChild = undefined;
+  await finishLog(log);
+  results.push({name: 'build-application', ...outcome, durationMs: Date.now() - started});
+  if (outcome.code !== 0 || cancelled) throw Error('build-application failed. See build-application.log.');
+  const jar = (await readdir(join(root, 'target'))).find(name => /^readingtracker-.+\.jar$/.test(name) && !name.endsWith('-plain.jar'));
+  if (!jar) throw Error('Application jar was not found in target/.');
+  return join(root, 'target', jar);
+}
+
+// Starts Spring Boot on a free port with an empty database, so the seed is loaded on startup.
+async function startApplication(jar) {
+  const port = await freePort();
+  dataDir = await mkdtemp(join(tmpdir(), 'reading-tracker-data-'));
+  serverLog = createWriteStream(join(reports, 'server.log'));
+  const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin', 'java') : 'java';
+  application = spawn(java, ['-jar', jar, `--server.port=${port}`, '--server.address=127.0.0.1',
+    `--spring.datasource.url=jdbc:h2:file:${join(dataDir, 'readingtracker')}`, '--spring.h2.console.enabled=false'],
+  {cwd: root, stdio: ['ignore', 'pipe', 'pipe']});
+  let launchError;
+  application.once('error', error => { launchError = error; });
+  application.stdout.pipe(serverLog, {end: false});
+  application.stderr.pipe(serverLog, {end: false});
+  const url = `http://127.0.0.1:${port}`;
+  for (let attempt = 0; attempt < 600; attempt++) {
+    if (cancelled) throw Error('Frontend checks cancelled.');
+    if (launchError || application.exitCode !== null) throw Error(`Application failed to start: ${launchError?.message || application.exitCode}. See server.log.`);
+    try {
+      const response = await fetch(`${url}/api/countries`, {signal: AbortSignal.timeout(2000)});
+      if (response.ok) return url;
+    } catch { /* Still starting. */ }
+    await delay(200);
+  }
+  throw Error('Application did not become ready within 120 seconds. See server.log.');
+}
+
+async function stopApplication() {
+  if (!application || application.exitCode !== null || application.signalCode !== null) return;
+  await new Promise(resolve => {
+    const timer = setTimeout(() => { application.kill('SIGKILL'); resolve(); }, 10_000);
+    application.once('close', () => { clearTimeout(timer); resolve(); });
+    application.kill('SIGTERM');
+  });
 }
 
 async function startBrowser() {
@@ -141,10 +186,10 @@ try {
   const browserTests = tests.filter(name => name.endsWith('.browser.test.mjs') && name !== 'smoke.browser.test.mjs');
   if (!domainTests.length || !browserTests.length) throw Error('Expected domain and browser tests under tests/.');
   if (!smokeOnly) for (const name of domainTests) await runStep(name, join(root, 'tests', name));
-  const appUrl = await startServer();
+  const appUrl = await startApplication(await buildApplication());
   const debugPort = await startBrowser();
   await access(join(root, 'tests', 'smoke.browser.test.mjs'));
-  console.log(`HTTP server: ${appUrl}; Chrome ready on port ${debugPort}.`);
+  console.log(`Application: ${appUrl}; Chrome ready on port ${debugPort}.`);
   for (const name of ['smoke.browser.test.mjs', ...(smokeOnly ? [] : browserTests)]) {
     const screenshots = join(reports, name.replace('.browser.test.mjs', ''));
     await runStep(name, join(root, 'tests', name), {env: {APP_URL: appUrl, CHROME_DEBUG_PORT: debugPort, SCREENSHOT_DIR: screenshots}});
@@ -155,10 +200,8 @@ try {
   process.exitCode = 1;
 } finally {
   await stopBrowser();
-  if (server?.listening) {
-    server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve));
-  }
+  await stopApplication();
+  if (dataDir) await rm(dataDir, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});
   await finishLog(serverLog);
   await finishLog(browserLog);
   if (profile) await rm(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 100});

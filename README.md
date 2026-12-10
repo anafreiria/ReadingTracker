@@ -2,59 +2,51 @@
 
 Aplicação web para gerenciar autores, livros e histórico de leituras. Trabalho #2 de **Programação Web — DCE701, UNIFAL-MG, 2026/2**.
 
-**Entrega 1:** frontend implementado em HTML, CSS e JavaScript puros, com persistência no navegador. **Entrega 2:** API REST com Java/Spring Boot e banco de dados, ainda em desenvolvimento e fora desta versão.
+**Entrega 2:** API REST em Java 21/Spring Boot 4 com banco H2 em arquivo; o frontend em HTML, CSS e JavaScript puros é servido pelo próprio Spring Boot e usa a API para todos os dados. **Entrega 1:** somente frontend, com persistência no `localStorage` (tag `delivery-1`).
 
-[Executar o projeto](#como-executar-a-entrega-1) · [Requisitos](#requisitos-obrigatórios) · [Testes e aceite](#testes-e-aceite) · [Processo SDD e uso de IA](#processo-sdd-e-uso-de-inteligência-artificial)
+[Executar o projeto](#como-executar) · [API REST](#api-rest) · [Requisitos](#requisitos-obrigatórios) · [Testes e aceite](#testes-e-aceite) · [Processo SDD e uso de IA](#processo-sdd-e-uso-de-inteligência-artificial)
 
-## Como executar a entrega 1
+## Como executar
 
-É necessário um navegador atualizado com armazenamento local permitido e **uma** das opções de servidor abaixo. A aplicação não exige Node.js, npm, build, Java ou backend nesta etapa.
+É necessário apenas **Java 21 ou superior** (testado com OpenJDK 21.0.13). Maven não precisa ser instalado: o projeto inclui o Maven Wrapper. Não há Node.js, npm nem build de frontend.
 
 ### 1. Obter o código
 
-Com Git:
-
 ```bash
-git clone --branch main https://github.com/anafreiria/ReadingTracker.git
+git clone https://github.com/anafreiria/ReadingTracker.git
 cd ReadingTracker
 ```
 
-Sem Git: no GitHub, selecione **main → Code → Download ZIP**, extraia o arquivo e abra a pasta extraída.
+Sem Git: no GitHub, selecione **Code → Download ZIP**, extraia o arquivo e abra a pasta extraída.
 
-### 2. Iniciar um servidor HTTP
+### 2. Iniciar a aplicação
 
-**Opção A — VS Code com Live Server**
-
-1. Instale a extensão **Live Server**, de Ritwick Dey.
-2. Abra a pasta do projeto no VS Code.
-3. Clique com o botão direito em `frontend/index.html` e selecione **Open with Live Server**.
-4. Use a página HTTP aberta pela extensão e mantenha o VS Code/Live Server em execução.
-
-**Opção B — Python 3**
-
-Na raiz do projeto:
+Na raiz do projeto (pasta com `pom.xml`):
 
 ```bash
-python3 -m http.server 8087 --directory frontend
+./mvnw spring-boot:run
 ```
 
-No Windows, com Python 3 instalado, você também pode usar:
+No Windows:
 
 ```powershell
-py -3 -m http.server 8087 --directory frontend
+.\mvnw.cmd spring-boot:run
 ```
 
-Abra **http://localhost:8087**. Mantenha o terminal aberto; `Ctrl+C` encerra o servidor. Se a porta estiver ocupada, troque `8087` por outra porta livre no comando e na URL.
+A primeira execução baixa as dependências e pode levar alguns minutos. Quando o log mostrar `Started ReadingTrackerApplication`, abra **http://localhost:8080**. `Ctrl+C` encerra a aplicação. Se a porta 8080 estiver ocupada, use `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081` e abra a porta escolhida.
 
 ### 3. Conferir o funcionamento
 
 - Navegue entre **Reading History**, **Books** e **Authors**. A base inicial contém 143 leituras, 143 livros e 101 autores.
-- Crie um registro e atualize a página: a alteração deve permanecer salva.
-- **Reset data**, no rodapé, pede confirmação e restaura a base oficial, removendo as alterações da aplicação naquele endereço.
+- Crie um registro, pare a aplicação (`Ctrl+C`) e inicie de novo: a alteração continua salva.
+- **Reset data**, no rodapé, pede confirmação e restaura a base oficial pelo endpoint `POST /api/reset`.
 
-O seed é carregado no primeiro uso e as visitas seguintes usam os dados do `localStorage`. Use sempre o mesmo endereço, porta e perfil do navegador: `localhost`, `127.0.0.1` e portas diferentes têm armazenamentos independentes. Uma janela anônima não conserva os dados após encerrar a sessão.
+### Banco de dados
 
-**Se a página não carregar:** confira se o servidor continua ativo e se a URL está correta. Não abra o HTML por duplo clique ou `file://`, pois os módulos e o seed precisam de HTTP. Em erro de carregamento dos dados, confira o servidor e use **Retry**.
+- Os dados ficam em H2 no arquivo `./data/readingtracker.mv.db`, criado na primeira execução e ignorado pelo Git.
+- O `seed.json` oficial é carregado **somente quando o banco está vazio**; nas execuções seguintes as alterações são preservadas.
+- Os IDs são gerados pelo banco. Depois de um reset os registros recebem IDs novos, maiores que os anteriores; o frontend não depende de IDs fixos. Para recomeçar do ID 1, pare a aplicação, apague a pasta `data/` e inicie de novo.
+- Console H2 (opcional): **http://localhost:8080/h2-console**, com JDBC URL `jdbc:h2:file:./data/readingtracker`, usuário `sa` e senha vazia.
 
 ## Funcionalidades
 
@@ -65,11 +57,147 @@ O seed é carregado no primeiro uso e as visitas seguintes usam os dados do `loc
 | Readings | Cadastrar e editar leituras, registrar releituras independentes e excluir registros |
 | Status | Aplicar as regras de ano, nota e prioridade, com confirmação antes da remoção de ano/nota em transições incompatíveis |
 | Reading History | Ordenar por título, autores, status, ano e nota; manter valores ausentes ao final |
-| Persistência | Salvar alterações no navegador e restaurar os dados oficiais mediante confirmação |
+| Persistência | Salvar alterações no servidor (banco H2 em arquivo) e restaurar os dados oficiais mediante confirmação |
 
-O livro pode ser salvo apenas com título ou junto com sua primeira leitura em um único **Save**. **Create theme** salva o tema imediatamente, mesmo se o cadastro do livro for cancelado. Excluir um livro exige confirmação e informa quantas leituras serão removidas. Para registrar uma releitura, use **Add reading**: a leitura anterior é preservada.
+O livro pode ser salvo apenas com título ou junto com sua primeira leitura em um único **Save** (uma única requisição e transação). **Create theme** salva o tema imediatamente, mesmo se o cadastro do livro for cancelado. Excluir um livro exige confirmação e informa quantas leituras serão removidas. Para registrar uma releitura, use **Add reading**: a leitura anterior é preservada.
 
 A interface e os valores controlados estão em inglês dos Estados Unidos. Títulos e nomes de autores permanecem no idioma original.
+
+## API REST
+
+Todas as rotas usam JSON e ficam sob `/api`; o frontend usa URLs relativas. Os registros têm o mesmo formato do `seed.json`. As listas vêm ordenadas por `id`.
+
+| Método | Caminho | Sucesso | Erros |
+|---|---|---|---|
+| GET | `/api/countries` | 200 lista | — |
+| GET | `/api/themes` | 200 lista | — |
+| POST | `/api/themes` | 201 tema | 400, 409 nome duplicado |
+| GET | `/api/themes/{id}` | 200 tema | 400, 404 |
+| GET | `/api/authors` | 200 lista | — |
+| POST | `/api/authors` | 201 autor | 400, 409 nome duplicado |
+| GET | `/api/authors/{id}` | 200 autor | 400, 404 |
+| PUT | `/api/authors/{id}` | 200 autor | 400, 404, 409 |
+| DELETE | `/api/authors/{id}` | 204 | 404, 409 autor vinculado a livros |
+| GET | `/api/books` | 200 lista | — |
+| POST | `/api/books` | 201 livro (com `firstReading` opcional) | 400 |
+| GET | `/api/books/{id}` | 200 livro | 400, 404 |
+| PUT | `/api/books/{id}` | 200 livro | 400, 404 |
+| DELETE | `/api/books/{id}` | 204, exclui também as leituras | 404 |
+| GET | `/api/books/{id}/readings` | 200 leituras do livro | 404 |
+| POST | `/api/books/{id}/readings` | 201 leitura | 400, 404 |
+| GET | `/api/readings` | 200 lista | — |
+| GET | `/api/readings/{id}` | 200 leitura | 400, 404 |
+| PUT | `/api/readings/{id}` | 200 leitura | 400, 404 |
+| DELETE | `/api/readings/{id}` | 204 | 404 |
+| POST | `/api/reset` | 204, restaura o seed | 500 |
+
+Toda falha usa o corpo `{status, message, errors}`. Em 400, `errors` traz um item por campo inválido, com as mesmas mensagens exibidas pela interface; 404 e 409 trazem `errors: []`. `PUT` substitui o registro inteiro. Método não suportado responde 405 e rota inexistente em `/api` responde 404, no mesmo formato.
+
+Exemplos reais (IDs de um banco recém-criado):
+
+**Autores**
+
+```http
+POST /api/authors
+Content-Type: application/json
+
+{"name": "Lygia Fagundes Telles", "countryId": 3, "birthDate": "1918-04-19", "deathDate": "2022-04-03"}
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/authors/102
+
+{"id": 102, "name": "Lygia Fagundes Telles", "countryId": 3, "birthDate": "1918-04-19", "deathDate": "2022-04-03"}
+```
+
+```http
+POST /api/authors
+Content-Type: application/json
+
+{"name": "", "birthDate": "2025-02-30"}
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{"status": 400, "message": "Validation failed", "errors": [
+  {"field": "name", "message": "This field is required."},
+  {"field": "birthDate", "message": "Enter a valid date in YYYY-MM-DD format."}]}
+```
+
+```http
+DELETE /api/authors/4
+```
+
+```http
+HTTP/1.1 409 Conflict
+
+{"status": 409, "message": "Author is linked to 6 book(s): Noites Brancas, The Brothers Karamazov, The Dream of a Ridiculous Man, The House of the Dead, The Crocodile, The Idiot", "errors": []}
+```
+
+**Livros** — livro e primeira leitura em uma única requisição (FR-03):
+
+```http
+POST /api/books
+Content-Type: application/json
+
+{"title": "Rites of Passage", "authorIds": [64], "publicationYear": 1980, "form": "Novel", "mode": "Prose",
+ "content": "Fiction", "themeIds": [],
+ "firstReading": {"status": "Want to read", "priority": "High", "recommendedBy": "Teco",
+                  "yearRead": null, "grade": null, "notes": null}}
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/books/144
+
+{"id": 144, "title": "Rites of Passage", "authorIds": [64], "publicationYear": 1980, "form": "Novel",
+ "mode": "Prose", "content": "Fiction", "themeIds": []}
+```
+
+**Leituras**
+
+```http
+GET /api/books/144/readings
+```
+
+```http
+HTTP/1.1 200 OK
+
+[{"id": 144, "bookId": 144, "status": "Want to read", "yearRead": null, "grade": null,
+  "recommendedBy": "Teco", "priority": "High", "notes": null}]
+```
+
+```http
+PUT /api/readings/144
+Content-Type: application/json
+
+{"bookId": 144, "status": "Read", "yearRead": 2026, "grade": 8.5, "recommendedBy": "Teco", "priority": null, "notes": "Loved it."}
+```
+
+```http
+HTTP/1.1 200 OK
+
+{"id": 144, "bookId": 144, "status": "Read", "yearRead": 2026, "grade": 8.5, "recommendedBy": "Teco", "priority": null, "notes": "Loved it."}
+```
+
+```http
+PUT /api/readings/144
+Content-Type: application/json
+
+{"bookId": 144, "status": "Paused", "yearRead": 2024, "grade": 7.3, "priority": "High"}
+```
+
+```http
+HTTP/1.1 400 Bad Request
+
+{"status": 400, "message": "Validation failed", "errors": [
+  {"field": "yearRead", "message": "Year read is only allowed when status is Read or Abandoned."},
+  {"field": "grade", "message": "Grade is only allowed when status is Read or Abandoned."},
+  {"field": "grade", "message": "Grade must be between 0 and 10 in steps of 0.5."},
+  {"field": "priority", "message": "Priority is only allowed when status is Want to read."}]}
+```
 
 ## Equipe
 
@@ -91,7 +219,7 @@ A composição da equipe deve ser mantida entre as duas entregas. Cada integrant
 | Frontend | Ana Flavia Freiria e Otávio de Oliveira | Telas, HTML/CSS/JavaScript, validações no navegador, localStorage na entrega 1 e integração com a API na entrega 2 |
 | Backend | Aurelio Junior, Pedro Luccas e Raissa Peret | API Spring Boot, regras e validações no servidor, banco persistente, importação do seed e restauração |
 
-Integração, testes de aceitação, documentação, declaração de uso de IA, revisão e preparação das entregas são responsabilidades compartilhadas. Durante a primeira etapa, Aurelio, Pedro e Raissa também preparam o backend e apoiam a revisão e os testes do frontend. A divisão interna das tarefas de cada frente será registrada no Trello.
+Integração, testes de aceitação, documentação, declaração de uso de IA, revisão e preparação das entregas são responsabilidades compartilhadas. Durante a primeira etapa, Aurelio, Pedro e Raissa também preparam o backend e apoiam a revisão e os testes do frontend.
 
 ## Requisitos obrigatórios
 
@@ -99,57 +227,71 @@ O checklist registra a implementação das funcionalidades. Os limites da valida
 
 | ID | Requisito | Entrega 1 | Entrega 2 |
 |---|---|---|---|
-| FR-01 | CRUD de autores e bloqueio de exclusão de autor vinculado | Implementado | Não implementado |
-| FR-02 | CRUD de livros, seleção de autores e temas e criação de tema | Implementado | Não implementado |
-| FR-03 | CRUD de leituras, cadastro combinado e exclusão em cascata confirmada | Implementado | Não implementado |
-| FR-04 | Fluxo de status e compatibilidade de ano, nota e prioridade | Implementado | Não implementado |
-| FR-05 | Histórico ordenável e tratamento de valores ausentes | Implementado | Não implementado |
-| FR-06 | Validações da seção 4 e mensagens junto aos campos | Implementado | Não implementado |
-| FR-07 | Seed no primeiro uso, preservação de alterações e Reset data | Implementado | Não implementado |
+| FR-01 | CRUD de autores e bloqueio de exclusão de autor vinculado | Implementado | Implementado |
+| FR-02 | CRUD de livros, seleção de autores e temas e criação de tema | Implementado | Implementado |
+| FR-03 | CRUD de leituras, cadastro combinado e exclusão em cascata confirmada | Implementado | Implementado |
+| FR-04 | Fluxo de status e compatibilidade de ano, nota e prioridade | Implementado | Implementado |
+| FR-05 | Histórico ordenável e tratamento de valores ausentes | Implementado | Implementado |
+| FR-06 | Validações da seção 4 no navegador e no servidor, com mensagens junto aos campos | Implementado | Implementado |
+| FR-07 | Seed no primeiro uso, preservação de alterações após reinício e Reset data | Implementado | Implementado |
 
 Os exercícios FR-08 a FR-18 são opcionais e não pontuados; nenhum é declarado como implementado.
 
 ## Organização e tecnologias
 
 ```text
-frontend/
-├── index.html          # Entrada e navegação
-├── css/styles.css      # Estilos e responsividade
-├── data/seed.json      # Dados oficiais
-└── js/
-    ├── app.js          # Inicialização
-    ├── store.js        # Acesso assíncrono e persistência
-    ├── validation.js   # Regras de domínio
-    ├── ui.js           # Componentes compartilhados
-    ├── constants.js
-    ├── strings.js      # Textos da interface
-    ├── forms/          # Formulários
-    └── pages/          # Autores, livros e histórico
+pom.xml, mvnw, mvnw.cmd, .mvn/        # Maven Wrapper: ./mvnw spring-boot:run
+src/main/java/br/edu/unifal/readingtracker/
+├── controller/     # Rotas HTTP e códigos de status; sem regras de negócio
+├── service/        # Regras da seção 4, validadores e transações
+├── repository/     # Spring Data JPA, um por entidade
+├── model/          # Entidades JPA e valores controlados (enums)
+├── dto/, mapper/   # Formato JSON do seed.json e conversão entidade <-> DTO
+├── exception/      # Formato {status, message, errors} e tratamento global
+├── seed/           # Carga do seed.json com banco vazio e reutilizada pelo reset
+└── config/         # Mensagens de validação e relógio (America/Sao_Paulo)
+src/main/resources/
+├── application.properties   # H2 em arquivo (./data), console H2
+├── seed.json                # Cópia idêntica de materiais/seed.json
+└── static/                  # Frontend servido em http://localhost:8080
+    ├── index.html, css/styles.css
+    └── js/
+        ├── store.js        # Único módulo que acessa dados: fetch na API REST
+        ├── validation.js   # Regras de domínio e planejamento de mudança de status
+        ├── app.js, ui.js, strings.js, constants.js
+        ├── forms/          # Formulários
+        └── pages/          # Autores, livros e histórico
 ```
 
-JavaScript usa módulos ES, Fetch API e JSON. As páginas acessam os dados pelas funções assíncronas de `store.js`; a validação e a apresentação ficam em módulos separados. Não há frameworks ou dependências de build no frontend. O [guia do frontend](docs/GUIA_FRONTEND.md) e os [contratos de dados](docs/CONTRATOS_DADOS.md) detalham a implementação.
+**Backend:** Java 21, Spring Boot 4 (Spring Web, Spring Data JPA, H2 e console H2). Sem Lombok nem bibliotecas fora da lista permitida. **Frontend:** módulos ES, Fetch API e JSON, sem frameworks nem build. As páginas acessam os dados somente pelas funções assíncronas de `store.js`; nenhum dado da aplicação fica no `localStorage`. O [roteiro do backend](docs/ROTEIRO_BACKEND.md) detalha arquitetura, contrato e regras; o [guia do frontend](docs/GUIA_FRONTEND.md) descreve os módulos da interface.
 
-Os materiais oficiais estão em `materiais/`. A cópia em `frontend/data/seed.json` é idêntica ao seed fornecido. O JSON contém 135 temas, embora o guia cite 132; o arquivo oficial foi preservado.
-
-Para edição, use uma única aba. Com Web Locks, uma segunda aba recebe conflito sem gravar; feche a aba editora e recarregue a outra para continuar. Sem Web Locks, a fila protege somente operações da mesma aba.
+Os materiais oficiais estão em `materiais/`. A cópia em `src/main/resources/seed.json` é idêntica ao seed fornecido. O JSON contém 135 temas, embora o guia cite 132; o arquivo oficial foi preservado.
 
 ## Testes e aceite
 
-A regressão documentada aprovou **485 verificações automatizadas e a sintaxe de 13 módulos JavaScript**. Cobre dados, CRUD, validações, persistência, restauração, 25 combinações de status, responsividade, teclado, foco, contraste e zoom de 200%.
+**Backend** (só Java 21):
 
-Para executar a automação, são necessários **Node.js 24+ e Chrome**:
+```bash
+./mvnw verify
+```
+
+Testes de integração com MockMvc e H2 em memória cobrem cada endpoint e código HTTP, as regras de validação da seção 4, as 25 combinações de status, o reset (inclusive falha no meio, com rollback), a persistência após reinício com H2 em arquivo e que **todo registro do seed passa nas regras do servidor**.
+
+**Frontend contra a API** (Java 21, **Node.js 24+ e Chrome**):
 
 ```bash
 node scripts/check-frontend.mjs
 ```
 
-O comando inicia e encerra servidor e navegador temporários, com perfil isolado, e informa a pasta dos relatórios. Não exige instalação npm. `CHROME_BIN` permite indicar o executável do Chrome. Esses requisitos são exclusivos dos testes, não da execução da aplicação.
+O script confere a sintaxe dos módulos, roda os testes de domínio e do `store.js` em Node, empacota a aplicação, sobe o Spring Boot numa porta livre com banco em pasta temporária e executa os testes no Chrome: FR-01 a FR-07, as 25 transições de status, responsividade (360 a 1280 px), teclado, foco, contraste e zoom de 200%. Não exige instalação npm; `CHROME_BIN` permite indicar o executável do Chrome. Esses requisitos são exclusivos dos testes, não da execução da aplicação.
 
-O workflow [Frontend](.github/workflows/frontend.yml) executa **Frontend checks** em PRs para `main` e pushes na `main`. As evidências e os ambientes de execução estão nos [resultados de QA](docs/reports/FR-QA-01-revisao.md) e nos [logs de documentação](docs/reports/fr-doc-01/summary.md).
+Os workflows [Backend](.github/workflows/backend.yml) e [Frontend](.github/workflows/frontend.yml) rodam em PRs e pushes para `hml` e `main`. As evidências da Entrega 1 estão nos [resultados de QA](docs/reports/FR-QA-01-revisao.md) e no [registro do aceite humano](docs/reports/E1-aceite-humano-ana.md).
 
-**Aceite humano:** Ana aprovou a interface e relatou teste manual geral em 18/11/2026. O [registro do aceite](docs/reports/E1-aceite-humano-ana.md) documenta o relato e a versão utilizada.
+### Validação local da Entrega 2 (10/12/2026)
 
-**Limites:** a automação usou Linux/Chrome e viewports de 360, 390, 768 e 1280 pixels, incluindo emulação. Não representa teste em aparelho físico, certificação WCAG ou validação com leitor de tela, Safari/iOS ou Firefox. O aceite manual geral foi encerrado por Ana, que substituiu a exigência interna de teste por outro integrante por sua própria validação. O detalhamento individual por navegador não foi coletado e permanece um limite das evidências na [matriz de aceite](docs/specs/E1-testes-aceitação-e-regressão-final-do-frontend.md).
+Em Windows, `.\mvnw.cmd verify` concluiu com **BUILD SUCCESS**. A execução de `node scripts/check-frontend.mjs` também terminou com **Frontend checks passed**: 28 testes de Node.js e 446 verificações no Chrome (474 verificações aprovadas no total), sem falhas registradas. Os cenários automatizados abrangem CRUD, validações, integração com a API, reset, acessibilidade, responsividade e as 25 combinações de status.
+
+**Limites:** a automação usou Linux/Chrome e viewports de 360, 390, 768 e 1280 pixels, incluindo emulação. Não representa teste em aparelho físico, certificação WCAG ou validação com leitor de tela, Safari/iOS ou Firefox.
 
 ## Processo SDD e uso de inteligência artificial
 
@@ -164,7 +306,8 @@ O workflow [Frontend](.github/workflows/frontend.yml) executa **Frontend checks*
 
 | Ferramenta | Finalidade | Partes afetadas |
 |---|---|---|
-| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
+| ChatGPT / Codex | Análise de requisitos e PRDs; geração e adaptação do frontend; validações e persistência; testes automatizados e CI; diagnóstico e correção de falhas; revisão assistida e documentação | `src/main/resources/static/`, antigo `frontend/` (exceto seed oficial), `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
+| Claude Code (Claude Opus) | Revisão dos PRs do backend; correção da carga do seed antes de o servidor aceitar requisições; testes do reset; integração do `store.js` com a API; adaptação dos testes de navegador para rodarem contra a API; CI; documentação da Entrega 2 | `src/main/java/.../seed/`, `src/test/`, `src/main/resources/static/js/`, `tests/`, `scripts/`, `.github/workflows/`, `README.md` e `docs/` |
 
 Os enunciados e o seed foram obtidos do Moodle. A equipe revisa e deve conseguir explicar o código produzido com assistência de IA. As evidências do processo estão nos [PRDs](docs/specs/), no histórico de commits e nos [pull requests](https://github.com/anafreiria/ReadingTracker/pulls).
 
@@ -179,12 +322,22 @@ A autoavaliação acordada pela equipe para a Entrega 1 é **5,0/5,0**, com [jus
 
 A submissão exige repositório GitHub público e tag `delivery-1` no commit avaliado, enviada antes do prazo. Um integrante envia o link do repositório e a autoavaliação para **pagliares@bcc.unifal-mg.edu.br**, com os demais em cópia e assunto `Reading Tracker – Delivery 1 – [nomes dos estudantes]`. **A Entrega 1 não exige vídeo.**
 
-A Entrega 2 prevê Java 21+, Spring Boot 4.x, API REST e persistência em banco, além de vídeo de até 15 minutos acessível sem login e tag `delivery-2`. As instruções de execução dessa etapa serão incluídas quando a integração estiver implementada e verificada. O planejamento está no [roteiro de desenvolvimento](docs/ROTEIRO_DESENVOLVIMENTO.md).
+A Entrega 2 exige Java 21+, Spring Boot 4.x, API REST, persistência em banco e frontend integrado, além de **vídeo de até 15 minutos acessível sem login** e tag `delivery-2`. **Vídeo:** [Apresentação final da Entrega 2](https://drive.google.com/file/d/1h2-6GCM82x4s4njoMNq4T9T39_12Iq7n/view). O planejamento e o checklist final estão no [roteiro do backend](docs/ROTEIRO_BACKEND.md#10-checklist-final-da-entrega-2).
+
+A autoavaliação acordada pela equipe para a Entrega 2 é **5,0/5,0**. É uma estimativa da equipe; a nota final cabe ao professor.
+
+### Submissão da Entrega 2
+
+- Publicar o frontend e o backend integrados em um **repositório GitHub público**, com o README atualizado.
+- Criar e enviar a tag `delivery-2` apontando para o commit final avaliado.
+- Disponibilizar o vídeo de apresentação (até 15 minutos) com acesso **sem necessidade de login**.
+- Registrar a **autoavaliação da equipe (0,0 a 5,0)**, conforme o resultado efetivamente acordado pelo grupo.
+- Um integrante envia o repositório, o vídeo e a autoavaliação para **pagliares@bcc.unifal-mg.edu.br**, com os demais integrantes em cópia e assunto `Reading Tracker – Delivery 2 – [nomes dos estudantes]`.
 
 ## Documentação
 
 - [Enunciado oficial — Reading Tracker Web Application](materiais/Reading_Tracker_Web_Application.pdf), atualizado em 16/10/2026.
-- [Repositório](https://github.com/anafreiria/ReadingTracker) e [quadro de tarefas](https://trello.com/b/VOzz4fDx).
+- [Repositório](https://github.com/anafreiria/ReadingTracker).
 - [Guia de desenvolvimento do frontend](docs/GUIA_FRONTEND.md).
 - [Contratos de dados e validação](docs/CONTRATOS_DADOS.md).
 - [Especificações e critérios de aceite](docs/specs/).

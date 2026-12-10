@@ -1,6 +1,6 @@
 # Contratos da camada de dados — Entrega 1
 
-Implementados em `frontend/js/store.js` e verificados com o seed oficial. Todos os exports do store são async: usar await. As páginas não acessam localStorage ou fetch de dados.
+Implementados em `src/main/resources/static/js/store.js`, que chama a API REST do Spring Boot (Entrega 2), e verificados com o seed oficial. Todos os exports do store são async: usar await. As páginas não acessam localStorage ou fetch de dados.
 
 ## Leitura
 
@@ -88,12 +88,8 @@ As strings desse exemplo devem ser definidas pela tarefa da tela em strings.js; 
 
 A UI deve confirmar exclusões. Antes de deleteBook, consultar as leituras e informar a quantidade afetada. Cancelar significa não chamar o método. Não atualizar a listagem com sucesso até a operação terminar. O botão Reset data já usa esse padrão, incluindo foco em Cancel, fechamento com Escape, mensagens e bloqueio durante a operação.
 
-Reset baixa e valida o seed antes de substituir uma única chave: `reading-tracker:data:v1`. Não usa clear() nem apaga primeiro para só depois buscar dados. Falhas de rede, JSON, domínio ou quota deixam o valor anterior intacto. As próximas visitas nunca reimportam o seed por conta própria. O arquivo fonte permanece inalterado.
+Reset chama `POST /api/reset`: o servidor apaga os dados e recarrega o `seed.json` numa única transação; se algo falhar, nada muda. Em seguida o store busca a biblioteca restaurada. Os IDs mudam após o reset; nenhuma tela usa IDs fixos. Ao iniciar, o servidor só carrega o seed com o banco vazio.
 
 ## Concorrência e abas
 
-A fila do store serializa operações da mesma aba, evitando IDs repetidos e perda de gravações concorrentes. Cada operação relê o armazenamento, sem manter uma cópia gravável antiga em memória.
-
-Em navegadores com Web Locks, a primeira aba que precisa gravar mantém um bloqueio nativo de edição até fechar ou recarregar. Outra aba pode consultar, mas tentativas de escrita retornam 409 com orientação para fechar a aba que estava editando e recarregar antes de tentar novamente. As listagens também acompanham o evento storage. Se um diálogo estiver aberto, a atualização é adiada até seu fechamento, preservando os campos exibidos. A carga inicial do seed pode adquirir o bloqueio, pois é uma gravação.
-
-Não prometer edição simultânea em várias abas: localStorage não oferece uma transação entre elas. Sem suporte a Web Locks, a fila protege somente a mesma aba; usar uma única aba para editar. Alterações diretas pelo console ou por outros códigos que não usam o store não são cobertas pelo bloqueio. Na Entrega 2, a coordenação será responsabilidade do backend.
+O servidor é a única fonte dos dados: cada operação do store é uma requisição à API, e o banco aplica as transações. Várias abas podem consultar e editar; uma aba vê as mudanças de outra ao recarregar a lista (por exemplo, depois de salvar ou ao navegar). Nenhum dado da aplicação fica no `localStorage`.

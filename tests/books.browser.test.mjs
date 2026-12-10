@@ -1,6 +1,7 @@
 // Books/themes integration checks. Use a dedicated Chrome profile as in GUIA_FRONTEND.
 // Start the HTTP server and a dedicated Chrome profile as documented in GUIA_FRONTEND.
-// This test replaces ONLY this application's storage key in its dedicated test tab.
+// Runs against the Spring Boot application started by check-frontend.mjs (temporary database).
+// It starts from POST /api/reset and reads saved data back through the REST API.
 import assert from 'node:assert/strict';
 import { captureBrowserFailure } from './browser-diagnostics.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -25,7 +26,11 @@ const call = (method, params = {}) => new Promise((resolve, reject) => {
   ws.send(JSON.stringify({id, method, params}));
 });
 const evaluate = async expression => {
-  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
+  // Expressions that read window.__api first receive a fresh copy of the library from the REST API.
+  // replMode allows that top-level await; it is not used otherwise because it does not wait for returned promises.
+  const replMode = expression.includes('window.__api');
+  if (replMode) expression = `window.__api=await (await import('/js/store.js')).getLibrary();\n${expression}`;
+  const result = await call('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true, replMode});
   if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
 };
@@ -43,8 +48,8 @@ const check = async (expression, label) => {
   console.log(`PASS ${label}`);
 };
 const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-const storage = `localStorage.getItem('reading-tracker:data:v1')`;
-const data = `JSON.parse(${storage})`;
+const storage = `JSON.stringify(window.__api)`;
+const data = `window.__api`;
 const submit = async () => {
   await evaluate(`document.querySelector('#form-dialog form').requestSubmit()`);
   await wait(`!document.querySelector('#form-dialog').open || document.querySelector('#form-dialog form').getAttribute('aria-busy') !== 'true'`);
@@ -78,7 +83,7 @@ try {
   await call('Runtime.enable');await call('Page.enable');
   await call('Page.navigate',{url:`${base}/#books`});
   await wait(`document.querySelector('#content')?.getAttribute('aria-busy')==='false' && !!document.querySelector('tbody')`);
-  await evaluate(`localStorage.removeItem('reading-tracker:data:v1')`);await reload();
+  await evaluate(`fetch('/api/reset',{method:'POST'}).then(response=>response.status)`);await reload();
   await check(`document.querySelector('#page-title').textContent==='Your books' && ${data}.books.length===143`, 'official books and page title loaded');
   const mobileShots = process.env.SCREENSHOT_DIR || '/tmp/reading-tracker-fr-ui-01';
   await mkdir(mobileShots, {recursive:true});
@@ -97,14 +102,14 @@ try {
   await evaluate(`window.beforeWrite=${storage}`);await submit();
   await check(`document.activeElement.name==='title' && !!document.querySelector('#error-title').textContent && ${storage}===window.beforeWrite`, 'empty title has field feedback without write');
   await fill({title:'Minimal Book'});
-  await evaluate(`window.originalSet=Storage.prototype.setItem;window.writes=0;Storage.prototype.setItem=function(...args){window.writes++;return window.originalSet.apply(this,args)};const form=document.querySelector('#form-dialog form');form.requestSubmit();form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));window.protected=document.querySelector('#close-dialog').disabled&&!document.querySelector('#form-dialog').dispatchEvent(new Event('cancel',{cancelable:true}))`);
+  await evaluate(`window.originalFetch=window.fetch;window.writes=0;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')window.writes++;return window.originalFetch.apply(this,arguments)};const form=document.querySelector('#form-dialog form');form.requestSubmit();form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));window.protected=document.querySelector('#close-dialog').disabled&&!document.querySelector('#form-dialog').dispatchEvent(new Event('cancel',{cancelable:true}))`);
   await wait(`!document.querySelector('#form-dialog').open`);
   await check(`window.writes===1 && window.protected && ${data}.books.filter(b=>b.title==='Minimal Book').length===1 && ${data}.readings.length===143 && document.activeElement.id==='announcement'`, 'title-only creation, one write, duplicate-send protection and success focus');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);await reload();
+  await evaluate(`window.fetch=window.originalFetch`);await reload();
   await check(`${data}.books.some(b=>b.title==='Minimal Book' && b.publicationYear===null && b.form===null && !b.authorIds.length && !b.themeIds.length)`, 'minimal optional values persist after reload');
   await open('View details:','Minimal Book');
   await check(`document.querySelector('.book-details').textContent.includes('-') && document.querySelector('#form-dialog').textContent.includes('No readings')`, 'minimal details and empty history render safely');await close();
-  await add();await fill({title:'Full Book',publicationYear:'-429',form:'Novel',mode:'Prose',content:'Fiction'});await choose({authorIds:[1,2],themeIds:[1,2]});
+  await add();await fill({title:'Full Book',publicationYear:'-429',form:'Novel',mode:'Prose',content:'Fiction'});await choose(await evaluate(`({authorIds:${data}.authors.slice(0,2).map(a=>a.id),themeIds:${data}.themes.slice(0,2).map(t=>t.id)})`));
   await createTheme();
   await check(`!!document.querySelector('#error-newTheme').textContent && document.querySelector('[name=title]').value==='Full Book'`, 'empty theme rejected without losing draft');
   const existingTheme = await evaluate(`${data}.themes[0].name`);await fill({newTheme:existingTheme.toUpperCase()});await createTheme();
@@ -131,9 +136,9 @@ try {
   await check(`${data}.themes.some(t=>t.name==='Independent Theme') && !${data}.books.some(b=>b.title==='Invalid Year Book')`, 'explicit theme creation survives canceling book, as disclosed');
   await add();await fill({title:'Wishlist Book'});await click('#include-first-reading');
   await fill({status:'Want to read',priority:'High',recommendedBy:'A friend',notes:'Keep these notes'});
-  await evaluate(`window.originalSet=Storage.prototype.setItem;window.writes=0;Storage.prototype.setItem=function(...args){window.writes++;return window.originalSet.apply(this,args)}`);await submit();
+  await evaluate(`window.originalFetch=window.fetch;window.writes=0;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')window.writes++;return window.originalFetch.apply(this,arguments)}`);await submit();
   await check(`window.writes===1 && ${data}.readings.some(r=>r.bookId===${data}.books.find(b=>b.title==='Wishlist Book').id && r.status==='Want to read' && r.priority==='High' && r.notes==='Keep these notes')`, 'wishlist book and reading saved atomically in one write');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);await reload();
+  await evaluate(`window.fetch=window.originalFetch`);await reload();
   await check(`${data}.readings.some(r=>r.recommendedBy==='A friend' && r.priority==='High')`, 'first reading survives reload');
   await add();await fill({title:'Read Book',publicationYear:'2000'});await click('#include-first-reading');await fill({status:'Read',grade:'8.5'});await evaluate(`window.beforeWrite=${storage}`);await submit();
   await check(`!!document.querySelector('#error-yearRead').textContent && ${storage}===window.beforeWrite`, 'Read requires year and leaves no partial book');
@@ -149,12 +154,12 @@ try {
   await check(`!!document.querySelector('#error-publicationYear').textContent && ${storage}===window.beforeWrite`, 'editing publication cannot invalidate existing readings');await close();
   await add();await fill({title:'Disabled Reading Book'});await click('#include-first-reading');await fill({status:'Read',grade:'8.2'});await click('#include-first-reading');await submit();
   await check(`${data}.books.some(b=>b.title==='Disabled Reading Book') && !${data}.readings.some(r=>r.bookId===${data}.books.find(b=>b.title==='Disabled Reading Book').id)`, 'unchecked first reading ignores disabled invalid values');
-  await add();await fill({title:'Quota Book',newTheme:'Quota Theme'});await evaluate(`window.beforeWrite=${storage};window.originalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(){throw new DOMException('Full','QuotaExceededError')}`);await createTheme();
-  await check(`document.querySelector('[name=newTheme]').value==='Quota Theme' && document.querySelector('[name=title]').value==='Quota Book' && ${storage}===window.beforeWrite`, 'theme quota failure retains entire draft');
+  await add();await fill({title:'Quota Book',newTheme:'Quota Theme'});await evaluate(`window.beforeWrite=${storage};window.originalFetch=window.fetch;window.fetch=function(input,init={}){if((init.method||'GET')!=='GET')return Promise.reject(new TypeError('Failed to fetch'));return window.originalFetch.apply(this,arguments)}`);await createTheme();
+  await check(`document.querySelector('[name=newTheme]').value==='Quota Theme' && document.querySelector('[name=title]').value==='Quota Book' && ${storage}===window.beforeWrite`, 'theme save failure retains entire draft');
   await fill({newTheme:''});await submit();
-  await check(`document.querySelector('[name=title]').value==='Quota Book' && !document.querySelector('[type=submit]').disabled && ${storage}===window.beforeWrite`, 'book quota failure retains input and permits retry');
-  await evaluate(`Storage.prototype.setItem=window.originalSet`);await submit();
-  await check(`${data}.books.filter(b=>b.title==='Quota Book').length===1`, 'retry after quota failure saves once');
+  await check(`document.querySelector('[name=title]').value==='Quota Book' && !document.querySelector('[type=submit]').disabled && ${storage}===window.beforeWrite`, 'book save failure retains input and permits retry');
+  await evaluate(`window.fetch=window.originalFetch`);await submit();
+  await check(`${data}.books.filter(b=>b.title==='Quota Book').length===1`, 'retry after save failure saves once');
   await open('Delete','Wishlist Book');await evaluate(`window.beforeWrite=${storage}`);
   await check(`document.activeElement.textContent==='Cancel' && document.querySelector('.confirmation-message').textContent.includes('1 reading(s)')`, 'delete confirmation states current reading count and focuses Cancel');
   await click('#form-dialog form button[type=button]');await check(`${storage}===window.beforeWrite`, 'cancel cascade makes no write');
@@ -179,14 +184,15 @@ try {
     const shot=await call('Page.captureScreenshot',{format:'png'});await writeFile(`${shotDir}/fr02-book-${width}.png`,Buffer.from(shot.data,'base64'));
   }
   await close();
-  // Real second tab: first tab retains the writer lock from the preceding saves.
+  // Real second tab: the server is shared, so a book saved there is stored once and visible here.
   const other=await (await fetch(`${endpoint}/json/new?${encodeURIComponent(`${base}/#books`)}`,{method:'PUT'})).json();
   const second=new WebSocket(other.webSocketDebuggerUrl);await new Promise(r=>second.addEventListener('open',r,{once:true}));let otherId=0;
   const otherEval=expression=>new Promise((resolve,reject)=>{const id=++otherId;const listener=e=>{const m=JSON.parse(e.data);if(m.id!==id)return;second.removeEventListener('message',listener);m.result.exceptionDetails?reject(Error(m.result.exceptionDetails.text)):resolve(m.result.result.value)};second.addEventListener('message',listener);second.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}}))});
   for(let n=0;n<100;n++){if(await otherEval(`document.querySelector('#preview-button')?.disabled===false`))break;await new Promise(r=>setTimeout(r,50))}
   await otherEval(`document.querySelector('#preview-button').click()`);for(let n=0;n<100;n++){if(await otherEval(`!!document.querySelector('[name=title]')`))break;await new Promise(r=>setTimeout(r,50))}
-  await otherEval(`document.querySelector('[name=title]').value='Conflict Book';document.querySelector('#form-dialog form').requestSubmit()`);for(let n=0;n<100;n++){if(await otherEval(`document.querySelector('[data-form-message]')?.hidden===false`))break;await new Promise(r=>setTimeout(r,50))}
-  assert.equal(await otherEval(`document.querySelector('[data-form-message]').textContent.includes('Another tab') && document.querySelector('[name=title]').value==='Conflict Book'`),true);checks++;console.log('PASS real second-tab conflict retains book draft');second.close();await fetch(`${endpoint}/json/close/${other.id}`);
+  await otherEval(`document.querySelector('[name=title]').value='Other Tab Book';document.querySelector('#form-dialog form').requestSubmit()`);for(let n=0;n<100;n++){if(await otherEval(`!document.querySelector('#form-dialog').open`))break;await new Promise(r=>setTimeout(r,50))}
+  assert.equal(await otherEval(`!document.querySelector('#form-dialog').open`),true,'second tab saves its book');
+  await check(`${data}.books.filter(b=>b.title==='Other Tab Book').length===1`, 'book saved in a second real tab is visible here');second.close();await fetch(`${endpoint}/json/close/${other.id}`);
   await evaluate(`location.hash='readings'`);await wait(`document.querySelector('[aria-current=page]').dataset.route==='readings'`);
   await check(`document.querySelectorAll('th[aria-sort]').length===5 && document.querySelector('tbody').textContent.includes('Read Book')`, 'new readings appear in sortable history');
   await click('#reset-data');await click('#form-dialog .button-danger');await wait(`document.querySelector('#announcement').textContent.includes('restored')`);
